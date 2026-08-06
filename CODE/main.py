@@ -9,6 +9,7 @@ from floating_text import FloatingText
 from index import Index
 
 
+
 CODES = {
     "FREE100": 100,
     "WELCOME": 67,
@@ -51,6 +52,8 @@ for i in range(1, 4):
 
 screen = pygame.display.set_mode(size=(screen_width, screen_height))
 pygame.display.set_caption(f"{TITLE}")
+
+
 
 current_world = "earth"
 
@@ -487,16 +490,26 @@ while True:
         break
 
     elif choice == "codes":
+
         pygame.event.clear()
+
         codes_screen()
+
         pygame.event.clear()
+
 
     elif choice == "worlds":
-        pygame.event.clear()
-        worlds_screen()
+
         pygame.event.clear()
 
+        worlds_screen()
+
+        pygame.event.clear()
+
+
     elif choice == "index":
+
+
         pygame.event.clear()
 
         index = Index(screen)
@@ -508,6 +521,8 @@ while True:
         }
 
         index.run(worlds, collected_beans)
+
+        pygame.event.clear()
 
         pygame.event.clear()
 
@@ -607,21 +622,34 @@ while running:
             elif event.key == pygame.K_m:
                 click_sound.play()
 
+
+
+                pygame.event.clear()
+                choice = menu.run()
                 pygame.event.clear()
 
-                choice = menu.run()
+
 
                 if choice == "codes":
+
                     pygame.event.clear()
+
                     codes_screen()
+
                     pygame.event.clear()
+
 
                 elif choice == "worlds":
-                    pygame.event.clear()
-                    worlds_screen()
+
                     pygame.event.clear()
 
+                    worlds_screen()
+
+                    pygame.event.clear()
+
+
                 elif choice == "index":
+
                     pygame.event.clear()
 
                     index = Index(screen)
@@ -636,8 +664,10 @@ while running:
 
                     pygame.event.clear()
 
+
                 elif choice == "start":
                     pass
+
 
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and shop_open:
             if shop_cooldown <= 0:
