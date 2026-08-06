@@ -1,5 +1,5 @@
 {
-    "score": 0,
+    "score": 10001,
     "speed_level": 0,
     "auto_collect_owned": false,
     "trap_reduction": 0,
@@ -9,7 +9,7 @@
     "water_unlocked": false,
     "fire_unlocked": false,
     "collected_beans": {
-        "normal": false,
+        "normal": true,
         "gold": false,
         "rainbow": false,
         "legendary": false
