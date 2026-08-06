@@ -3,6 +3,7 @@ from settings import *
 import sys
 from leaderboard import Leaderboard
 from save import *
+from index import Index
 
 class Menu:
     def __init__(self, screen, TITLE):
@@ -15,6 +16,7 @@ class Menu:
         self.widget = pygame.transform.smoothscale(self.widget, (100, 100))
 
         self.leaderboard = Leaderboard(screen)
+        self.index = Index(screen)
 
         self.menu_color = (110, 150, 104)
 
@@ -24,11 +26,14 @@ class Menu:
 
         center = self.width // 2 - 100
 
-        self.start_button = pygame.Rect(center, 220, 200, 55)
-        self.exit_button = pygame.Rect(center, 295, 200, 55)
-        self.about_button = pygame.Rect(center, 370, 200, 55)
-        self.codes_button = pygame.Rect(center, 445, 200, 55)
-        self.world_button = pygame.Rect(center, 520, 200, 55)
+        button_y = 250
+
+        self.start_button = pygame.Rect(center, button_y, 200, 55)
+        self.exit_button = pygame.Rect(center, button_y + 65, 200, 55)
+        self.about_button = pygame.Rect(center, button_y + 130, 200, 55)
+        self.codes_button = pygame.Rect(center, button_y + 195, 200, 55)
+        self.world_button = pygame.Rect(center, button_y + 260, 200, 55)
+        self.index_button = pygame.Rect(center, button_y + 325, 200, 55)
 
         self.reset_button = pygame.Rect(20, self.height - 60, 180, 40)
 
@@ -299,8 +304,7 @@ class Menu:
             )
         )
 
-
-        return yes,no
+        return yes, no
 
 
 
@@ -327,7 +331,8 @@ class Menu:
                 self.draw_button(self.exit_button,"EXIT")
                 self.draw_button(self.about_button,"ABOUT")
                 self.draw_button(self.codes_button,"CODES")
-                self.draw_button(self.world_button,"WORLDS")
+                self.draw_button(self.world_button, "WORLDS")
+                self.draw_button(self.index_button, "INDEX")
                 self.draw_reset_button()
 
 
@@ -369,6 +374,7 @@ class Menu:
 
                             click_sound.play()
                             self.show_reset_confirm = False
+                            return "reset"
 
                         elif no_rect.collidepoint(pos):
 
@@ -406,6 +412,11 @@ class Menu:
 
                             click_sound.play()
                             return "worlds"
+
+                        elif self.index_button.collidepoint(pos):
+
+                            click_sound.play()
+                            return "index"
 
 
                         elif self.reset_button.collidepoint(pos):

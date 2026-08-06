@@ -1,7 +1,11 @@
 {
-    "score": 9509,
+    "score": 0,
     "speed_level": 0,
     "auto_collect_owned": false,
     "trap_reduction": 0,
-    "trap_chance": 0.15
+    "trap_chance": 0.15,
+    "used_codes": [],
+    "current_world": "earth",
+    "water_unlocked": false,
+    "fire_unlocked": false
 }

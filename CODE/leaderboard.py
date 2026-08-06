@@ -1,5 +1,4 @@
 from settings import *
-from menu import *
 from save import *
 
 class Leaderboard:
