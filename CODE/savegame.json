@@ -1,14 +1,16 @@
 {
-    "score": 5001,
+    "score": 4502,
     "speed_level": 0,
     "auto_collect_owned": false,
     "trap_reduction": 0,
     "trap_chance": 0.15,
-    "used_codes": [],
-    "current_world": "earth",
-    "water_unlocked": false,
-    "fire_unlocked": false,
-    "moon_unlocked": false,
+    "used_codes": [
+        "FREE100"
+    ],
+    "current_world": "water",
+    "water_unlocked": true,
+    "fire_unlocked": true,
+    "moon_unlocked": true,
     "collected_beans": {
         "normal": true,
         "gold": false,
