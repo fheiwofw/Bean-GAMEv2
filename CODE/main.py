@@ -1,0 +1,513 @@
+
+from player import Player
+from menu import Menu
+from settings import *
+from bean import Bean
+from leaderboard import Leaderboard
+from save import load_data, save_data
+from shop import Shop
+from floating_text import FloatingText
+
+CODES = {
+    "FREE100": 100,
+    "WELCOME": 67,
+    "LEGEND": 50,
+}
+
+used_codes = []
+
+speed_level = 0
+auto_collect_owned = False
+trap_reduction = 0
+trap_chance = 0.15
+
+used_codes = []
+
+current_world = "earth"
+water_unlocked = False
+fire_unlocked = False
+
+global BG
+BG = backgrounds["earth"]
+
+
+pygame.init()
+pygame.mixer.init()
+
+clock = pygame.time.Clock()
+
+TITLE = 'Bean island'
+
+screen_width = 1280
+screen_height = 720
+
+trap_imgs = []
+
+for i in range(1, 4):
+    img = pygame.image.load(f'../IMG/TRAP/trap{i}.png')
+    img = pygame.transform.smoothscale(img, (50, 50))
+    trap_imgs.append(img)
+
+screen = pygame.display.set_mode(size=(screen_width, screen_height))
+pygame.display.set_caption(f"{TITLE}")
+
+
+
+current_world = "earth"
+
+water_unlocked = False
+fire_unlocked = False
+
+BG = backgrounds[current_world]
+
+
+confetti_x, confetti_y = 0, 0
+confetti = False
+confetti_img = pygame.image.load('../IMG/confetti/confetti.png').convert_alpha()
+confetti_img = pygame.transform.smoothscale(confetti_img, (1080, 675))
+
+def worlds_screen():
+    global current_world, BG, water_unlocked, fire_unlocked
+
+    font = pygame.font.SysFont("slkscr", 45)
+    small = pygame.font.SysFont("slkscr", 25)
+
+    while True:
+        screen.fill((40, 40, 60))
+
+        title = font.render("SELECT WORLD", False, (255,255,255))
+        screen.blit(title, (screen_width//2-title.get_width()//2,40))
+
+        earth = pygame.Rect(150,150,250,400)
+        water = pygame.Rect(515,150,250,400)
+        fire = pygame.Rect(880,150,250,400)
+
+        pygame.draw.rect(screen, (70, 120, 70), earth, border_radius=20)
+        pygame.draw.rect(screen, (50, 120, 200), water, border_radius=20)
+        pygame.draw.rect(screen, (170, 60, 30), fire, border_radius=20)
+
+        screen.blit(font.render("EARTH",False,(255,255,255)),(205,180))
+        screen.blit(font.render("WATER",False,(255,255,255)),(560,180))
+        screen.blit(font.render("FIRE",False,(255,255,255)),(950,180))
+
+        screen.blit(small.render("Starter World",False,(255,255,255)),(170,250))
+
+        if water_unlocked:
+            screen.blit(small.render("CLICK TO PLAY",False,(255,255,255)),(550,250))
+        else:
+            screen.blit(small.render("Unlock: 500\nBeans",False,(255,255,255)),(535,250))
+
+        if fire_unlocked:
+            screen.blit(small.render("CLICK TO PLAY",False,(255,255,255)),(920,250))
+        else:
+            screen.blit(small.render("Unlock: 1000\nBeans",False,(255,255,255)),(900,250))
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    return
+
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                pos = event.pos
+
+                if earth.collidepoint(pos):
+                    current_world = "earth"
+                    BG = backgrounds["earth"]
+                    return
+
+                elif water.collidepoint(pos):
+                    if water_unlocked:
+                        current_world = "water"
+                        BG = backgrounds["water"]
+                        return
+                    elif bean.score >= 500:
+                        bean.score -= 500
+                        water_unlocked = True
+                        current_world = "water"
+                        BG = backgrounds["water"]
+                        return
+
+                elif fire.collidepoint(pos):
+                    if fire_unlocked:
+                        current_world = "fire"
+                        BG = backgrounds["fire"]
+                        return
+                    elif bean.score >= 1000:
+                        bean.score -= 1000
+                        fire_unlocked = True
+                        current_world = "fire"
+                        BG = backgrounds["fire"]
+                        return
+
+        pygame.display.flip()
+
+def codes_screen():
+    global speed_level, auto_collect_owned, trap_reduction, trap_chance
+    font = pygame.font.SysFont("slkscr", 40)
+    small_font = pygame.font.SysFont("slkscr", 25)
+
+    entered_text = ""
+
+    while True:
+        screen.fill((80, 120, 90))
+
+        title = font.render("ENTER CODE", False, (255,255,255))
+        screen.blit(title, (screen_width//2 - title.get_width()//2, 120))
+
+        box = pygame.Rect(390, 250, 500, 70)
+        pygame.draw.rect(screen, (30,30,30), box)
+        pygame.draw.rect(screen, (255,255,255), box, 2)
+
+        text = font.render(entered_text, False, (255,255,255))
+        screen.blit(text, (box.x + 10, box.y + 15))
+
+        hint = small_font.render("ENTER = redeem | ESC = back", False, (220,220,220))
+        screen.blit(hint, (screen_width//2 - hint.get_width()//2, 350))
+
+        for event in pygame.event.get():
+
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+
+            if event.type == pygame.KEYDOWN:
+
+                if event.key == pygame.K_ESCAPE:
+                    return
+
+                elif event.key == pygame.K_RETURN:
+
+                    code = entered_text.upper()
+
+                    if code in CODES and code not in used_codes:
+                        bean.score += CODES[code]
+                        used_codes.append(code)
+
+                        save_data(
+                            bean,
+                            speed_level,
+                            auto_collect_owned,
+                            trap_reduction,
+                            trap_chance
+                        )
+
+                        print("Code redeemed!")
+
+                    else:
+                        print("Invalid or already used.")
+
+                    entered_text = ""
+
+                elif event.key == pygame.K_BACKSPACE:
+                    entered_text = entered_text[:-1]
+
+                else:
+                    entered_text += event.unicode
+
+        pygame.display.flip()
+
+player_sprite = pygame.sprite.Group()
+player = Player(640, 360, screen_width, screen_height)
+player_sprite.add(player)
+
+bean = Bean(
+    random.randint(0, 1200),
+    random.randint(0, 650),
+    screen
+)
+bean.score = 0
+floating_texts = []
+
+_save = load_data()
+speed_level = _save.get("speed_level", 0)
+auto_collect_owned = _save.get("auto_collect_owned", False)
+trap_reduction = _save.get("trap_reduction", 0)
+trap_chance = _save.get("trap_chance", 0.15)
+bean.score = _save.get("score", 0)
+used_codes = _save.get("used_codes", [])
+current_world = _save.get("current_world", "earth")
+water_unlocked = _save.get("water_unlocked", False)
+fire_unlocked = _save.get("fire_unlocked", False)
+
+BG = backgrounds[current_world]
+
+menu = Menu(screen, TITLE)
+
+while True:
+    choice = menu.run()
+
+    if choice == "start":
+        break
+
+    elif choice == "codes":
+        codes_screen()
+
+    elif choice == "worlds":
+        worlds_screen()
+
+
+shop = Shop(screen)
+shop_open = False
+shop_buttons = []
+shop_cooldown = 0
+
+hint_font = pygame.font.SysFont("slkscr", 22)
+
+
+player.base_speed = 5 + speed_level
+player.speed = player.base_speed
+
+
+def spawn_bean():
+    bean.rect.topleft = (random.randint(0, 1200), random.randint(0, 650))
+    bean.trap_checked = False
+
+    roll = random.random()
+
+    if roll < bean.legendary_chance:
+        bean.is_legendary = True
+        bean.is_gold = False
+        bean.is_rainbow = False
+        bean.is_trap = False
+        bean.img = bean.legendary_bean
+
+    if roll < bean.gold_chance:
+        bean.is_gold = True
+        bean.is_rainbow = False
+        bean.is_trap = False
+        bean.img = bean.gold_bean  # gold is fine to show immediately
+
+    elif roll < bean.gold_chance + bean.rainbow_chance:
+        bean.is_gold = False
+        bean.is_rainbow = True
+        bean.is_trap = False
+        bean.img = bean.rainbow_bean  # rainbow too
+
+    elif roll < bean.gold_chance + bean.rainbow_chance + trap_chance:
+        bean.is_gold = False
+        bean.is_rainbow = False
+        bean.is_trap = True
+        bean.hidden_trap_img = random.choice(trap_imgs)
+        bean.img = pygame.transform.smoothscale(  # looks normal!
+            pygame.image.load('../IMG/coffee/coffee bean.png'), (50, 50))
+
+    else:
+        bean.is_gold = False
+        bean.is_rainbow = False
+        bean.is_trap = False
+        bean.img = pygame.transform.smoothscale(
+            pygame.image.load('../IMG/coffee/coffee bean.png'), (50, 50))
+
+
+bean_visible = True
+bean_respawn_time = 0
+bean_delay = 250
+
+confetti_scores = [50, 75, 100, 125, 150, 175,
+                   200, 225, 250, 275, 300,
+                   325, 350, 375, 400, 425,
+                   450, 475, 500, 525, 550]
+confetti_active = False
+confetti_x, confetti_y = 0, 0
+
+running = True
+while running:
+
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT:
+
+            save_data(bean, speed_level, auto_collect_owned, trap_reduction, trap_chance)
+            running = False
+            pygame.quit()
+            sys.exit()
+
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_b:
+                shop_open = not shop_open
+                click_sound.play()
+
+            elif event.key == pygame.K_m:
+                click_sound.play()
+
+                choice = menu.run()
+
+                if choice == "codes":
+                    codes_screen()
+
+                elif choice == "worlds":
+                    worlds_screen()
+
+                elif choice == "start":
+                    pass
+
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and shop_open:
+            if shop_cooldown <= 0:
+                for btn_rect, item_key, cost in shop_buttons:
+                    if btn_rect.collidepoint(event.pos) and bean.score >= cost:
+                        if item_key == "speed":
+                            bean.score -= cost
+                            speed_level += 1
+                            player.base_speed += 1
+                            player.speed = player.base_speed
+                            floating_texts.append(FloatingText(640, 360, f"SPEED LV{speed_level}!"))
+                            click_sound.play()
+                            shop_cooldown = 20
+
+                            save_data(bean, speed_level, auto_collect_owned, trap_reduction, trap_chance)
+                        elif item_key == "auto" and not auto_collect_owned:
+                            bean.score -= cost
+                            auto_collect_owned = True
+                            floating_texts.append(FloatingText(640, 360, "AUTO COLLECT!"))
+                            click_sound.play()
+                            shop_cooldown = 20
+
+                            save_data(bean, speed_level, auto_collect_owned, trap_reduction, trap_chance)
+                        elif item_key == "trap":
+                            bean.score -= cost
+                            trap_reduction += 1
+                            trap_chance = max(0.01, 0.15 - trap_reduction * 0.03)
+                            floating_texts.append(FloatingText(640, 360, f"TRAP SHIELD LV{trap_reduction}!"))
+                            click_sound.play()
+                            shop_cooldown = 20
+
+                            save_data(bean, speed_level, auto_collect_owned, trap_reduction, trap_chance)
+
+    if shop_cooldown > 0:
+        shop_cooldown -= 1
+
+    if not shop_open:
+        player_sprite.update()
+
+        bean_range = bean.rect.inflate(100, 100)
+
+        if player.rect.colliderect(bean_range):
+            if not bean.triggered:
+                bean.triggered = True
+                if bean.is_trap:
+                    bean.img = bean.hidden_trap_img
+        else:
+            bean.triggered = False
+
+
+
+        if auto_collect_owned and bean_visible:
+            bx, by = bean.rect.centerx, bean.rect.centery
+            px, py = player.rect.centerx, player.rect.centery
+            ddx, ddy = px - bx, py - by
+            dist = math.sqrt(ddx * ddx + ddy * ddy)
+            if dist > 1:
+                speed_drift = 2
+                bean.rect.x += (ddx / dist) * speed_drift
+                bean.rect.y += (ddy / dist) * speed_drift
+
+        current_time = pygame.time.get_ticks()
+
+        if bean_visible and player.rect.colliderect(bean.rect):
+            collect_sound.play()
+            collect_sound.set_volume(0.3)
+            player.boost_timer = 135
+
+            if bean.is_trap:
+                bean.score -= 1
+                floating_texts.append(
+                    FloatingText(player.rect.centerx, bean.rect.top, "-1 TRAP!")
+                )
+
+            elif getattr(bean, "is_gold", False):
+                bean.score += 3
+                floating_texts.append(
+                    FloatingText(player.rect.centerx, bean.rect.top, "+3 GOLD!")
+                )
+
+
+
+            elif getattr(bean, "is_rainbow", False):
+                bean.score += 5
+                floating_texts.append(
+                    FloatingText(player.rect.centerx, bean.rect.top, "+5 RAINBOW!")
+                )
+
+            elif getattr(bean, "is_legendary", False):
+                bean.score += 10
+                floating_texts.append(
+                    FloatingText(player.rect.centerx, bean.rect.top, "+10 LEGENDARY!")
+                )
+
+            else:
+                bean.score += 1
+                floating_texts.append(
+                    FloatingText(player.rect.centerx, bean.rect.top, "+1")
+                )
+
+            bean.is_gold = False
+            bean.is_rainbow = False
+            bean.is_trap = False
+            bean.is_legendary = False
+
+            save_data(bean, speed_level, auto_collect_owned, trap_reduction, trap_chance)
+
+            bean_visible = False
+            bean_respawn_time = current_time + bean_delay
+
+        if not bean_visible and pygame.time.get_ticks() >= bean_respawn_time:
+            bean.rect.topleft = (random.randint(0, 1200), random.randint(0, 650))
+            spawn_bean()
+            bean_visible = True
+            bean.triggered = False
+
+        if bean.score < 0:
+            bean.score = 0
+
+    screen.blit(BG, (0, 0))
+
+    if bean.score in confetti_scores and not confetti_active:
+        confetti_scores.remove(bean.score)
+        confetti_active = True
+        milestone_timer = 180  # show for 3 seconds (180 frames)
+
+    if confetti_active:
+        font = pygame.font.SysFont("slkscr", 75)
+        text = font.render('MILESTONE!', False, (220, 220, 220))
+        screen.blit(text, (screen_width // 2 - text.get_width() // 2, 100))
+        milestone_timer -= 1
+        if milestone_timer <= 0:
+            confetti_active = False
+
+    player_sprite.draw(screen)
+
+    if bean_visible:
+        bean.draw()
+
+    bean.draw_score()
+
+    for text in floating_texts:
+        text.update()
+        text.draw(screen)
+
+    floating_texts = [t for t in floating_texts if t.alive()]
+
+    hint_surf = hint_font.render("b = SHOP", False, (220, 220, 220))
+    screen.blit(hint_surf, (screen_width - hint_surf.get_width() - 12, screen_height - 30))
+
+    hint_surf = hint_font.render("m = MENU", False, (220, 220, 220))
+    screen.blit(hint_surf, (screen_width - hint_surf.get_width() - 12, screen_height - 50))
+
+    if shop_open:
+        shop_buttons = shop.draw(bean, speed_level, auto_collect_owned, trap_reduction)
+
+    font = pygame.font.SysFont("slkscr", 25)
+
+    fps = clock.get_fps()
+    fps_text = font.render(f"FPS: {int(fps)}", False, (255, 255, 255))
+    x, y = (17,675)
+    screen.blit(fps_text, (x, y))
+
+    pygame.display.flip()
+    clock.tick(60)
+
+
+
