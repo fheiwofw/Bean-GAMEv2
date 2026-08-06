@@ -7,5 +7,11 @@
     "used_codes": [],
     "current_world": "earth",
     "water_unlocked": false,
-    "fire_unlocked": false
+    "fire_unlocked": false,
+    "collected_beans": {
+        "normal": false,
+        "gold": false,
+        "rainbow": false,
+        "legendary": false
+    }
 }

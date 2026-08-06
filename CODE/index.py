@@ -3,76 +3,173 @@ import sys
 
 
 class Index:
+
     def __init__(self, screen):
+
         self.screen = screen
         self.width, self.height = screen.get_size()
 
         self.font = pygame.font.SysFont("slkscr", 45)
         self.small_font = pygame.font.SysFont("slkscr", 25)
+        self.tiny_font = pygame.font.SysFont("slkscr", 20)
 
         self.mode = "worlds"
 
+
         self.world_button = pygame.Rect(
-            300, 80, 250, 60
+            280, 70, 250, 65
         )
 
         self.bean_button = pygame.Rect(
-            730, 80, 250, 60
+            750, 70, 250, 65
         )
 
+
         self.back_button = pygame.Rect(
-            20, 20, 120, 45
+            30, 630, 160, 50
         )
+
+
+
+    def draw_center_text(self, text, font, color, rect):
+
+        surf = font.render(
+            text,
+            False,
+            color
+        )
+
+        self.screen.blit(
+            surf,
+            (
+                rect.centerx - surf.get_width()//2,
+                rect.centery - surf.get_height()//2
+            )
+        )
+
 
 
     def draw_button(self, rect, text):
 
+        mouse = pygame.mouse.get_pos()
+
+        color = (40,40,40)
+
+        if rect.collidepoint(mouse):
+            color = (70,70,70)
+
+
         pygame.draw.rect(
             self.screen,
-            (40,40,40),
+            color,
             rect,
-            border_radius=12
+            border_radius=15
         )
+
 
         pygame.draw.rect(
             self.screen,
             (255,255,255),
             rect,
             2,
-            border_radius=12
+            border_radius=15
         )
 
-        label = self.font.render(
+
+        self.draw_center_text(
             text,
-            False,
-            (255,255,255)
+            self.font,
+            (255,255,255),
+            rect
         )
 
-        self.screen.blit(
-            label,
-            (
-                rect.centerx-label.get_width()//2,
-                rect.centery-label.get_height()//2
-            )
+
+
+    def draw_card(self, rect, title, unlocked):
+
+        if unlocked:
+            color = (60,120,70)
+            status = "FOUND"
+            status_color = (200,255,200)
+
+        else:
+            color = (70,70,70)
+            status = "NOT FOUND"
+            status_color = (255,180,180)
+
+
+
+        pygame.draw.rect(
+            self.screen,
+            color,
+            rect,
+            border_radius=20
         )
+
+
+        pygame.draw.rect(
+            self.screen,
+            (255,255,255),
+            rect,
+            3,
+            border_radius=20
+        )
+
+
+        title_rect = pygame.Rect(
+            rect.x,
+            rect.y+25,
+            rect.width,
+            40
+        )
+
+
+        self.draw_center_text(
+            title.upper(),
+            self.small_font,
+            (255,255,255),
+            title_rect
+        )
+
+
+        status_rect = pygame.Rect(
+            rect.x,
+            rect.y+100,
+            rect.width,
+            40
+        )
+
+
+        self.draw_center_text(
+            status,
+            self.tiny_font,
+            status_color,
+            status_rect
+        )
+
 
 
     def run(self, worlds, beans):
 
         while True:
 
-            self.screen.fill((70,100,80))
 
+            self.screen.fill((55,80,70))
+
+
+            # top buttons
 
             self.draw_button(
                 self.world_button,
                 "WORLDS"
             )
 
+
             self.draw_button(
                 self.bean_button,
                 "BEANS"
             )
+
 
             self.draw_button(
                 self.back_button,
@@ -80,81 +177,65 @@ class Index:
             )
 
 
-            if self.mode == "worlds":
 
-                title = self.font.render(
-                    "WORLD INDEX",
-                    False,
-                    (255,255,255)
+            title = (
+                "WORLD INDEX"
+                if self.mode == "worlds"
+                else
+                "BEAN INDEX"
+            )
+
+
+            title_surf = self.font.render(
+                title,
+                False,
+                (255,255,255)
+            )
+
+
+            self.screen.blit(
+                title_surf,
+                (
+                    self.width//2-title_surf.get_width()//2,
+                    170
                 )
-
-                self.screen.blit(
-                    title,
-                    (430,170)
-                )
-
-
-                y = 250
-
-                for name, collected in worlds.items():
-
-                    text = (
-                        name.upper()
-                        + "   "
-                        + ("✅" if collected else "❌")
-                    )
-
-                    surf = self.small_font.render(
-                        text,
-                        False,
-                        (255,255,255)
-                    )
-
-                    self.screen.blit(
-                        surf,
-                        (400,y)
-                    )
-
-                    y += 50
+            )
 
 
 
-            else:
+            data = worlds if self.mode == "worlds" else beans
 
-                title = self.font.render(
-                    "BEAN INDEX",
-                    False,
-                    (255,255,255)
-                )
 
-                self.screen.blit(
-                    title,
-                    (430,170)
+
+            x_positions = [
+                180,
+                510,
+                840
+            ]
+
+
+            y = 280
+
+            for i,(name,collected) in enumerate(data.items()):
+
+
+                card = pygame.Rect(
+                    x_positions[i % 3],
+                    y,
+                    250,
+                    160
                 )
 
 
-                y = 250
+                self.draw_card(
+                    card,
+                    name,
+                    collected
+                )
 
-                for name, collected in beans.items():
 
-                    text = (
-                        name.upper()
-                        + "   "
-                        + ("✅" if collected else "❌")
-                    )
-
-                    surf = self.small_font.render(
-                        text,
-                        False,
-                        (255,255,255)
-                    )
-
-                    self.screen.blit(
-                        surf,
-                        (400,y)
-                    )
-
-                    y += 50
+                if (i+1)%3 == 0:
+                    y += 190
 
 
 
@@ -174,11 +255,13 @@ class Index:
                         return
 
 
-                    if self.world_button.collidepoint(pos):
+                    elif self.world_button.collidepoint(pos):
+
                         self.mode = "worlds"
 
 
-                    if self.bean_button.collidepoint(pos):
+                    elif self.bean_button.collidepoint(pos):
+
                         self.mode = "beans"
 
 
