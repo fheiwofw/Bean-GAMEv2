@@ -1,3 +1,5 @@
+import os
+
 from player import Player
 from menu import Menu
 from settings import *
@@ -24,6 +26,7 @@ trap_chance = 0.15
 current_world = "earth"
 water_unlocked = False
 fire_unlocked = False
+moon_unlocked = False
 
 pygame.init()
 pygame.mixer.init()
@@ -43,7 +46,61 @@ for i in range(1, 4):
 screen = pygame.display.set_mode(size=(screen_width, screen_height))
 pygame.display.set_caption(f"{TITLE}")
 
-BG = backgrounds[current_world]
+# Load moon background once (used in game loop and worlds screen)
+# Resolve relative to THIS file, not the current working directory.
+_here = os.path.dirname(os.path.abspath(__file__))
+
+_MOON_NAMES = ('moon_bg.png', 'moon.png')
+
+
+def _find_moon_png():
+    """Search the project tree for the moon background. Returns a path or None."""
+    # Fast path: the usual suspects.
+    for p in (
+        os.path.join(_here, '..', 'IMG', 'MAP', 'moon_bg.png'),
+        os.path.join(_here, '..', 'MAP', 'moon_bg.png'),
+        os.path.join(_here, '..', 'IMG', 'MAP', 'moon.png'),
+        os.path.join(_here, '..', 'MAP', 'moon.png'),
+        os.path.join(_here, 'moon_bg.png'),
+        os.path.join(_here, 'moon.png'),
+    ):
+        if os.path.isfile(p):
+            return p
+
+    # Fallback: actually walk the project looking for it (case-insensitive).
+    project_root = os.path.abspath(os.path.join(_here, '..'))
+    for root, dirs, files in os.walk(project_root):
+        for f in files:
+            if f.lower() in _MOON_NAMES:
+                return os.path.join(root, f)
+    return None
+
+
+moon_bg = None
+_moon_path = _find_moon_png()
+
+if _moon_path:
+    try:
+        moon_bg = pygame.image.load(_moon_path).convert()
+        moon_bg = pygame.transform.scale(moon_bg, (screen_width, screen_height))
+        print(f"[moon] loaded background from: {os.path.abspath(_moon_path)}")
+    except Exception as e:
+        print(f"[moon] found {_moon_path} but pygame could not load it: {e}")
+else:
+    print("[moon] WARNING: no moon_bg.png / moon.png found anywhere under "
+          f"{os.path.abspath(os.path.join(_here, '..'))}")
+    print(f"[moon] script dir is: {_here}")
+
+
+def get_bg(world):
+    if world == "moon":
+        if moon_bg is None:
+            print("[moon] moon_bg is None -> falling back to earth background")
+            return backgrounds.get("earth")
+        return moon_bg
+    return backgrounds.get(world, backgrounds["earth"])
+
+BG = get_bg(current_world)
 
 confetti_x, confetti_y = 0, 0
 confetti = False
@@ -71,9 +128,8 @@ collected_beans = {
 
 
 def do_reset():
-    """Resets the save file AND all in-memory variables."""
     global speed_level, auto_collect_owned, trap_reduction, trap_chance
-    global used_codes, current_world, water_unlocked, fire_unlocked
+    global used_codes, current_world, water_unlocked, fire_unlocked, moon_unlocked
     global collected_beans, BG
 
     reset_save()
@@ -87,13 +143,14 @@ def do_reset():
     current_world = "earth"
     water_unlocked = False
     fire_unlocked = False
+    moon_unlocked = False
     collected_beans = {
         "normal": False,
         "gold": False,
         "rainbow": False,
         "legendary": False
     }
-    BG = backgrounds["earth"]
+    BG = get_bg("earth")
     player.base_speed = 5
     player.speed = player.base_speed
 
@@ -110,7 +167,7 @@ def draw_center_text(text, font, color, rect):
 
 
 def worlds_screen():
-    global current_world, BG, water_unlocked, fire_unlocked
+    global current_world, BG, water_unlocked, fire_unlocked, moon_unlocked
 
     font = pygame.font.SysFont("slkscr", 45)
     small = pygame.font.SysFont("slkscr", 25)
@@ -145,9 +202,11 @@ def worlds_screen():
             lock_rect = pygame.Rect(rect.x, rect.y + 260, rect.width, 40)
             draw_center_text_local("LOCKED", tiny, (255, 220, 220), lock_rect)
 
-    earth = pygame.Rect(130, 170, 260, 330)
-    water = pygame.Rect(510, 170, 260, 330)
-    fire  = pygame.Rect(890, 170, 260, 330)
+    # 4 cards: earth, water, fire, moon — laid out in a row
+    earth = pygame.Rect(60,  170, 240, 330)
+    water = pygame.Rect(340, 170, 240, 330)
+    fire  = pygame.Rect(620, 170, 240, 330)
+    moon_r = pygame.Rect(900, 170, 240, 330)
     back  = pygame.Rect(40, 620, 160, 50)
 
     while True:
@@ -156,9 +215,10 @@ def worlds_screen():
         title = font.render("SELECT WORLD", False, (255, 255, 255))
         screen.blit(title, (screen_width // 2 - title.get_width() // 2, 50))
 
-        draw_card(earth, (70, 140, 70),  "EARTH", "STARTER WORLD")
-        draw_card(water, (50, 120, 200), "WATER", "500 BEANS",  not water_unlocked)
-        draw_card(fire,  (190, 70, 35),  "FIRE",  "1000 BEANS", not fire_unlocked)
+        draw_card(earth,  (70, 140, 70),   "EARTH", "STARTER WORLD")
+        draw_card(water,  (50, 120, 200),  "WATER", "500 BEANS",   not water_unlocked)
+        draw_card(fire,   (190, 70, 35),   "FIRE",  "1000 BEANS",  not fire_unlocked)
+        draw_card(moon_r, (100, 100, 120), "MOON",  "1500 BEANS",  not moon_unlocked)
 
         mouse = pygame.mouse.get_pos()
         back_color = (90, 90, 90) if back.collidepoint(mouse) else (60, 60, 60)
@@ -186,13 +246,13 @@ def worlds_screen():
                     # EARTH
                     if earth.collidepoint(pos):
                         current_world = "earth"
-                        BG = backgrounds["earth"]
+                        BG = get_bg("earth")
 
                     # WATER
                     elif water.collidepoint(pos):
                         if water_unlocked:
                             current_world = "water"
-                            BG = backgrounds["water"]
+                            BG = get_bg("water")
                         elif bean.score >= 500:
                             bean.score -= 500
                             pygame.event.clear()
@@ -201,7 +261,7 @@ def worlds_screen():
                             if won:
                                 water_unlocked = True
                                 current_world = "water"
-                                BG = backgrounds["water"]
+                                BG = get_bg("water")
                             else:
                                 bean.score += 500
                                 continue
@@ -212,7 +272,7 @@ def worlds_screen():
                     elif fire.collidepoint(pos):
                         if fire_unlocked:
                             current_world = "fire"
-                            BG = backgrounds["fire"]
+                            BG = get_bg("fire")
                         elif bean.score >= 1000:
                             bean.score -= 1000
                             pygame.event.clear()
@@ -221,9 +281,29 @@ def worlds_screen():
                             if won:
                                 fire_unlocked = True
                                 current_world = "fire"
-                                BG = backgrounds["fire"]
+                                BG = get_bg("fire")
                             else:
                                 bean.score += 1000
+                                continue
+                        else:
+                            continue
+
+                    # MOON
+                    elif moon_r.collidepoint(pos):
+                        if moon_unlocked:
+                            current_world = "moon"
+                            BG = get_bg("moon")
+                        elif bean.score >= 1500:
+                            bean.score -= 1500
+                            pygame.event.clear()
+                            won = run_fight(screen, "moon")
+                            pygame.event.clear()
+                            if won:
+                                moon_unlocked = True
+                                current_world = "moon"
+                                BG = get_bg("moon")
+                            else:
+                                bean.score += 1500
                                 continue
                         else:
                             continue
@@ -241,7 +321,8 @@ def worlds_screen():
                         current_world,
                         water_unlocked,
                         fire_unlocked,
-                        collected_beans
+                        collected_beans,
+                        moon_unlocked
                     )
 
                     return
@@ -300,7 +381,8 @@ def codes_screen():
                             current_world,
                             water_unlocked,
                             fire_unlocked,
-                            collected_beans
+                            collected_beans,
+                            moon_unlocked
                         )
 
                         print("Code redeemed!")
@@ -329,6 +411,7 @@ used_codes = _save.get("used_codes", [])
 current_world = _save.get("current_world", "earth")
 water_unlocked = _save.get("water_unlocked", False)
 fire_unlocked = _save.get("fire_unlocked", False)
+moon_unlocked = _save.get("moon_unlocked", False)
 collected_beans = _save.get(
     "collected_beans",
     {
@@ -339,7 +422,7 @@ collected_beans = _save.get(
     }
 )
 
-BG = backgrounds[current_world]
+BG = get_bg(current_world)
 
 menu = Menu(screen, TITLE)
 
@@ -368,7 +451,8 @@ while True:
         worlds = {
             "earth": True,
             "water": water_unlocked,
-            "fire": fire_unlocked
+            "fire": fire_unlocked,
+            "moon": moon_unlocked
         }
         index.run(worlds, collected_beans)
         pygame.event.clear()
@@ -436,7 +520,7 @@ confetti_scores = [50, 75, 100, 125, 150, 175,
                    450, 475, 500, 525, 550]
 confetti_active = False
 confetti_x, confetti_y = 0, 0
-bean.score = 10000
+bean.score = 5000
 running = True
 while running:
 
@@ -452,7 +536,8 @@ while running:
                 current_world,
                 water_unlocked,
                 fire_unlocked,
-                collected_beans
+                collected_beans,
+                moon_unlocked
             )
             running = False
             pygame.quit()
@@ -488,7 +573,8 @@ while running:
                     worlds = {
                         "earth": True,
                         "water": water_unlocked,
-                        "fire": fire_unlocked
+                        "fire": fire_unlocked,
+                        "moon": moon_unlocked
                     }
                     index.run(worlds, collected_beans)
                     pygame.event.clear()
@@ -509,7 +595,7 @@ while running:
                             click_sound.play()
                             shop_cooldown = 20
                             save_data(bean, speed_level, auto_collect_owned, trap_reduction, trap_chance,
-                                      used_codes, current_world, water_unlocked, fire_unlocked, collected_beans)
+                                      used_codes, current_world, water_unlocked, fire_unlocked, collected_beans, moon_unlocked)
 
                         elif item_key == "auto" and not auto_collect_owned:
                             bean.score -= cost
@@ -518,7 +604,7 @@ while running:
                             click_sound.play()
                             shop_cooldown = 20
                             save_data(bean, speed_level, auto_collect_owned, trap_reduction, trap_chance,
-                                      used_codes, current_world, water_unlocked, fire_unlocked, collected_beans)
+                                      used_codes, current_world, water_unlocked, fire_unlocked, collected_beans, moon_unlocked)
 
                         elif item_key == "trap":
                             bean.score -= cost
@@ -528,7 +614,7 @@ while running:
                             click_sound.play()
                             shop_cooldown = 20
                             save_data(bean, speed_level, auto_collect_owned, trap_reduction, trap_chance,
-                                      used_codes, current_world, water_unlocked, fire_unlocked, collected_beans)
+                                      used_codes, current_world, water_unlocked, fire_unlocked, collected_beans, moon_unlocked)
 
     if shop_cooldown > 0:
         shop_cooldown -= 1
@@ -595,7 +681,7 @@ while running:
             bean.is_legendary = False
 
             save_data(bean, speed_level, auto_collect_owned, trap_reduction, trap_chance,
-                      used_codes, current_world, water_unlocked, fire_unlocked, collected_beans)
+                      used_codes, current_world, water_unlocked, fire_unlocked, collected_beans, moon_unlocked)
 
             bean_visible = False
             bean_respawn_time = current_time + bean_delay
@@ -653,6 +739,5 @@ while running:
 
     pygame.display.flip()
     clock.tick(60)
-
 
 

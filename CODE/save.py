@@ -15,7 +15,7 @@ def load_data():
 
 def save_data(bean, speed_level, auto_collect_owned, trap_reduction, trap_chance,
               used_codes, current_world, water_unlocked, fire_unlocked,
-              collected_beans):
+              collected_beans, moon_unlocked=False):
 
     data = {
         "score": bean.score,
@@ -30,20 +30,18 @@ def save_data(bean, speed_level, auto_collect_owned, trap_reduction, trap_chance
         "current_world": current_world,
         "water_unlocked": water_unlocked,
         "fire_unlocked": fire_unlocked,
+        "moon_unlocked": moon_unlocked,
 
         "collected_beans": collected_beans
     }
-
 
     with open(SAVE_FILE, "w") as f:
         json.dump(data, f, indent=4)
 
 
-
 def reset_save():
 
     data = {
-
         "score": 0,
 
         "speed_level": 0,
@@ -56,6 +54,7 @@ def reset_save():
         "current_world": "earth",
         "water_unlocked": False,
         "fire_unlocked": False,
+        "moon_unlocked": False,
 
         "collected_beans": {
             "normal": False,
@@ -63,9 +62,7 @@ def reset_save():
             "rainbow": False,
             "legendary": False
         }
-
     }
-
 
     with open(SAVE_FILE, "w") as f:
         json.dump(data, f, indent=4)

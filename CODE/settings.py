@@ -41,10 +41,17 @@ backgrounds = {
         (SCREEN_WIDTH, SCREEN_HEIGHT)
     ),
 
-    "fire": pygame.transform.smoothscale(
+"fire": pygame.transform.smoothscale(
         pygame.image.load(
             os.path.join(IMG_PATH, "MAP", "fire.png")
         ),
         (SCREEN_WIDTH, SCREEN_HEIGHT)
+    ),
+"moon": pygame.transform.smoothscale(
+        pygame.image.load(
+            os.path.join(IMG_PATH, "MAP", "moon_bg.png")
+        ),
+        (SCREEN_WIDTH, SCREEN_HEIGHT)
+
     )
 }

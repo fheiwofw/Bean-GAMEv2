@@ -1,5 +1,5 @@
 {
-    "score": 10001,
+    "score": 5001,
     "speed_level": 0,
     "auto_collect_owned": false,
     "trap_reduction": 0,
@@ -8,6 +8,7 @@
     "current_world": "earth",
     "water_unlocked": false,
     "fire_unlocked": false,
+    "moon_unlocked": false,
     "collected_beans": {
         "normal": true,
         "gold": false,
