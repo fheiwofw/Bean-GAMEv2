@@ -1,20 +1,26 @@
 {
-    "score": 4502,
+    "score": 1,
     "speed_level": 0,
     "auto_collect_owned": false,
     "trap_reduction": 0,
     "trap_chance": 0.15,
-    "used_codes": [
-        "FREE100"
-    ],
-    "current_world": "water",
-    "water_unlocked": true,
-    "fire_unlocked": true,
-    "moon_unlocked": true,
+    "used_codes": [],
+    "current_world": "earth",
+    "water_unlocked": false,
+    "fire_unlocked": false,
+    "moon_unlocked": false,
     "collected_beans": {
         "normal": true,
         "gold": false,
         "rainbow": false,
         "legendary": false
-    }
+    },
+    "leaderboard": [
+        {
+            "name": "DWASD",
+            "score": 1
+        }
+    ],
+    "player_name": "DWASD",
+    "best_score": 1
 }

@@ -5,7 +5,9 @@ from menu import Menu
 from settings import *
 from bean import Bean
 from leaderboard import Leaderboard
-from save import load_data, save_data, reset_save
+from save import (load_data, save_data, reset_save, submit_score,
+                  get_player_name, save_player_name, get_best_score,
+                  set_best_score, rename_player)
 from shop import Shop
 from floating_text import FloatingText
 from index import Index
@@ -130,11 +132,13 @@ collected_beans = {
 def do_reset():
     global speed_level, auto_collect_owned, trap_reduction, trap_chance
     global used_codes, current_world, water_unlocked, fire_unlocked, moon_unlocked
-    global collected_beans, BG
+    global collected_beans, BG, peak_score
 
     reset_save()
 
     bean.score = 0
+    # Start a fresh run -- don't let the old peak get resubmitted.
+    peak_score = 0
     speed_level = 0
     auto_collect_owned = False
     trap_reduction = 0
@@ -153,6 +157,12 @@ def do_reset():
     BG = get_bg("earth")
     player.base_speed = 5
     player.speed = player.base_speed
+
+    # reset_save() cleared the name, so ask who's playing now. Defined further
+    # down the file, but both are module level so it resolves at call time.
+    pygame.event.clear()
+    name_screen()
+    pygame.event.clear()
 
 
 def draw_center_text(text, font, color, rect):
@@ -424,7 +434,102 @@ collected_beans = _save.get(
 
 BG = get_bg(current_world)
 
+
+def name_screen(changing=False):
+    """Ask the player what name should appear on the leaderboard.
+
+    changing=True means they already have a name and are fixing it, so ESC
+    can back out and the leaderboard row gets carried over to the new name.
+    """
+    font = pygame.font.SysFont("slkscr", 40)
+    small_font = pygame.font.SysFont("slkscr", 25)
+    tiny_font = pygame.font.SysFont("slkscr", 20)
+
+    old_name = get_player_name()
+    entered_text = old_name
+
+    while True:
+        screen.fill((80, 120, 90))
+
+        heading = "CHANGE NAME" if changing else "WHO ARE YOU?"
+        title = font.render(heading, False, (255, 255, 255))
+        screen.blit(title, (screen_width // 2 - title.get_width() // 2, 130))
+
+        sub = tiny_font.render(
+            "THIS NAME GOES ON THE HIGH SCORE BOARD", False, (215, 235, 215))
+        screen.blit(sub, (screen_width // 2 - sub.get_width() // 2, 195))
+
+        box = pygame.Rect(390, 250, 500, 70)
+        pygame.draw.rect(screen, (30, 30, 30), box)
+        pygame.draw.rect(screen, (255, 255, 255), box, 2)
+
+        text = font.render(entered_text, False, (255, 255, 255))
+        screen.blit(text, (box.x + 15, box.y + 15))
+
+        # Blinking cursor.
+        if (pygame.time.get_ticks() // 400) % 2 == 0:
+            cursor_x = box.x + 18 + text.get_width()
+            pygame.draw.line(screen, (255, 255, 255),
+                             (cursor_x, box.y + 18),
+                             (cursor_x, box.y + 52), 2)
+
+        hint_text = ("ENTER = save  |  ESC = cancel" if changing
+                     else "ENTER = confirm (max 12)")
+        hint = small_font.render(hint_text, False, (220, 220, 220))
+        screen.blit(hint, (screen_width // 2 - hint.get_width() // 2, 350))
+
+        if changing and old_name:
+            cur = tiny_font.render(
+                f"CURRENTLY: {old_name}", False, (200, 225, 200))
+            screen.blit(cur, (screen_width // 2 - cur.get_width() // 2, 395))
+
+        for event in pygame.event.get():
+
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+
+            if event.type == pygame.KEYDOWN:
+
+                # Only allow backing out if they already have a name --
+                # on first launch we need one before anything else.
+                if event.key == pygame.K_ESCAPE and changing:
+                    return old_name
+
+                elif event.key == pygame.K_RETURN:
+                    if entered_text.strip():
+                        # rename_player carries the existing board row over
+                        # so a typo fix doesn't leave a ghost entry behind.
+                        return rename_player(entered_text)
+
+                elif event.key == pygame.K_BACKSPACE:
+                    entered_text = entered_text[:-1]
+
+                elif event.unicode.isprintable() and len(entered_text) < 12:
+                    entered_text += event.unicode
+
+        pygame.display.flip()
+        clock.tick(60)
+
+
+def submit_current_run():
+    """Push this run's peak score onto the leaderboard."""
+    set_best_score(peak_score)
+
+    name = get_player_name()
+    if not name:
+        name = name_screen()
+
+    return submit_score(name, peak_score)
+
+
 menu = Menu(screen, TITLE)
+
+# Ask for a name once, on first ever launch.
+if not get_player_name():
+    pygame.event.clear()
+    name_screen()
+    pygame.event.clear()
 
 while True:
     choice = menu.run()
@@ -434,6 +539,11 @@ while True:
 
     elif choice == "reset":
         do_reset()
+
+    elif choice == "rename":
+        pygame.event.clear()
+        name_screen(changing=True)
+        pygame.event.clear()
 
     elif choice == "codes":
         pygame.event.clear()
@@ -520,7 +630,10 @@ confetti_scores = [50, 75, 100, 125, 150, 175,
                    450, 475, 500, 525, 550]
 confetti_active = False
 confetti_x, confetti_y = 0, 0
-bean.score = 5000
+
+# Peak score is what the leaderboard ranks on. bean.score is spendable
+# (shop + world unlocks), so the current value is not a measure of skill.
+peak_score = max(bean.score, get_best_score())
 running = True
 while running:
 
@@ -539,6 +652,7 @@ while running:
                 collected_beans,
                 moon_unlocked
             )
+            submit_current_run()
             running = False
             pygame.quit()
             sys.exit()
@@ -550,12 +664,20 @@ while running:
 
             elif event.key == pygame.K_m:
                 click_sound.play()
+                # Submit before showing the menu so the board is up to date
+                # when the player looks at it.
+                submit_current_run()
                 pygame.event.clear()
                 choice = menu.run()
                 pygame.event.clear()
 
                 if choice == "reset":
                     do_reset()
+
+                elif choice == "rename":
+                    pygame.event.clear()
+                    name_screen(changing=True)
+                    pygame.event.clear()
 
                 elif choice == "codes":
                     pygame.event.clear()
@@ -694,6 +816,14 @@ while running:
 
         if bean.score < 0:
             bean.score = 0
+
+        # Remember the highest we ever got, before the shop can spend it.
+        # Push it to the board straight away -- waiting until quit/menu meant
+        # a new player saw "NO SCORES YET" the whole time they were playing.
+        if bean.score > peak_score:
+            peak_score = bean.score
+            set_best_score(peak_score)
+            submit_score(get_player_name(), peak_score)
 
     screen.blit(BG, (0, 0))
 

@@ -36,6 +36,7 @@ class Menu:
         self.index_button = pygame.Rect(center, button_y + 325, 200, 55)
 
         self.reset_button = pygame.Rect(20, self.height - 60, 180, 40)
+        self.name_button = pygame.Rect(215, self.height - 60, 200, 40)
 
         self.show_about = False
         self.show_reset_confirm = False
@@ -112,6 +113,39 @@ class Menu:
             (
                 self.reset_button.centerx - label.get_width()//2,
                 self.reset_button.centery - label.get_height()//2
+            )
+        )
+
+
+    def draw_name_button(self):
+
+        mouse = pygame.mouse.get_pos()
+
+        color = (
+            (70, 90, 120)
+            if self.name_button.collidepoint(mouse)
+            else
+            (50, 65, 90)
+        )
+
+        pygame.draw.rect(
+            self.screen,
+            color,
+            self.name_button,
+            border_radius=8
+        )
+
+        label = self.small_font.render(
+            "CHANGE NAME",
+            False,
+            (210, 225, 245)
+        )
+
+        self.screen.blit(
+            label,
+            (
+                self.name_button.centerx - label.get_width()//2,
+                self.name_button.centery - label.get_height()//2
             )
         )
 
@@ -334,6 +368,7 @@ class Menu:
                 self.draw_button(self.world_button, "WORLDS")
                 self.draw_button(self.index_button, "INDEX")
                 self.draw_reset_button()
+                self.draw_name_button()
 
 
 
@@ -370,8 +405,8 @@ class Menu:
 
                         if yes_rect.collidepoint(pos):
 
-                            reset_save()
-
+                            # main.py's do_reset() does the actual wipe --
+                            # don't reset here too, or it happens twice.
                             click_sound.play()
                             self.show_reset_confirm = False
                             return "reset"
@@ -423,6 +458,12 @@ class Menu:
 
                             click_sound.play()
                             self.show_reset_confirm=True
+
+
+                        elif self.name_button.collidepoint(pos):
+
+                            click_sound.play()
+                            return "rename"
 
 
 
