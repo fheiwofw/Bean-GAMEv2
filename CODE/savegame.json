@@ -1,26 +1,28 @@
 {
-    "score": 1,
-    "speed_level": 0,
-    "auto_collect_owned": false,
-    "trap_reduction": 0,
-    "trap_chance": 0.15,
+    "score": 100000000,
+    "speed_level": 3,
+    "auto_collect_owned": true,
+    "trap_reduction": 4,
+    "trap_chance": 0.03,
     "used_codes": [],
-    "current_world": "earth",
+    "current_world": "end",
     "water_unlocked": false,
-    "fire_unlocked": false,
+    "fire_unlocked": true,
     "moon_unlocked": false,
+    "end_unlocked": true,
     "collected_beans": {
         "normal": true,
-        "gold": false,
-        "rainbow": false,
-        "legendary": false
+        "gold": true,
+        "rainbow": true,
+        "legendary": true
     },
+    "music_choice": "music.mp3",
     "leaderboard": [
         {
-            "name": "DWASD",
-            "score": 1
+            "name": "SHREKAUSARUS",
+            "score": 100012450
         }
     ],
-    "player_name": "DWASD",
-    "best_score": 1
+    "player_name": "SHREKAUSARUS",
+    "best_score": 100012450
 }

@@ -4,31 +4,20 @@ import random
 import sys
 import os
 
+from settings import backgrounds
+from upgrades import spread_angles
+from abilities import ability_for_keypress
 
-MOON_NAMES = ("moon_bg.png", "moon.png")
 
-
-def find_moon_png():
-    """Locate the moon background anywhere in the project tree. Path or None."""
-    here = os.path.dirname(os.path.abspath(__file__))
-
-    for p in (
-        os.path.join(here, "..", "IMG", "MAP", "moon_bg.png"),
-        os.path.join(here, "..", "MAP", "moon_bg.png"),
-        os.path.join(here, "..", "IMG", "MAP", "moon.png"),
-        os.path.join(here, "..", "MAP", "moon.png"),
-        os.path.join(here, "moon_bg.png"),
-        os.path.join(here, "moon.png"),
-    ):
-        if os.path.isfile(p):
-            return p
-
-    project_root = os.path.abspath(os.path.join(here, ".."))
-    for root, dirs, files in os.walk(project_root):
-        for f in files:
-            if f.lower() in MOON_NAMES:
-                return os.path.join(root, f)
-    return None
+DEFAULT_LOADOUT = {
+    "hearts": 5,
+    "damage": 1,
+    "cooldown": 18,
+    "guns": 1,
+    "auto": False,
+    "weapon": "PISTOL",
+    "abilities": None,
+}
 
 
 class Bullet:
@@ -94,12 +83,242 @@ class MoonBullet:
         pygame.draw.circle(screen, self.dark, (dot_x, dot_y), 2)
 
 
+class EndBullet:
+    def __init__(self, x, y, dx, dy):
+        self.x = x
+        self.y = y
+        speed = 8.5
+        dist = math.sqrt(dx*dx + dy*dy) or 1
+        self.vx = (dx/dist)*speed
+        self.vy = (dy/dist)*speed
+        self.alive = True
+        self.radius = 7
+        self.spin = 0
+        self.color = (196, 142, 236)
+        self.dark = (92, 54, 132)
+
+    def update(self):
+        self.x += self.vx
+        self.y += self.vy
+        self.spin += 0.2
+        if self.x < -20 or self.x > 1300 or self.y < -20 or self.y > 740:
+            self.alive = False
+
+    def draw(self, screen):
+        cx, cy = int(self.x), int(self.y)
+        r = self.radius
+
+        glow = pygame.Surface((r*5, r*5), pygame.SRCALPHA)
+        pygame.draw.circle(glow, (190, 130, 240, 55), (r*2, r*2), r*2)
+        screen.blit(glow, (cx - r*2, cy - r*2))
+
+        pygame.draw.circle(screen, self.dark, (cx, cy), r)
+        pygame.draw.circle(screen, self.color, (cx, cy), r - 2)
+
+        for i in range(2):
+            a = self.spin + i * math.pi
+            sx = cx + int(math.cos(a) * r)
+            sy = cy + int(math.sin(a) * r)
+            pygame.draw.circle(screen, (240, 215, 255), (sx, sy), 2)
+
+
+class EndBoss:
+    def __init__(self):
+        self.x = 950.0
+        self.y = 360.0
+        self.radius = 42
+        self.hp = 70
+        self.max_hp = 70
+        self.speed = 3.2
+        self.angle = 0
+        self.name = "VOID SOVEREIGN"
+
+        self.body_color  = (38, 24, 58)
+        self.core_color  = (74, 46, 106)
+        self.dark_color  = (22, 14, 36)
+        self.sword_color = (206, 150, 245)
+        self.eye_color   = (232, 138, 255)
+
+        self.sword_length   = 68
+        self.sword_range    = 90
+        self.sword_cooldown = 0
+        self.sword_swing    = 0
+
+        self.shoot_cooldown = 0
+        self.shoot_interval = 38
+        self.projectiles    = []
+
+        self.hurt_timer      = 0
+        self.burst_timer     = 130
+        self.teleport_timer  = 90
+        self.blink           = 0
+        self.ghosts          = []
+
+        random.seed(42)
+        self.runes = [
+            (random.uniform(0, math.pi * 2), random.randint(16, 26))
+            for _ in range(5)
+        ]
+
+    def teleport(self, px, py):
+        self.ghosts.append([self.x, self.y, 20])
+
+        angle = random.uniform(0, math.pi * 2)
+        reach = random.randint(140, 230)
+
+        self.x = max(self.radius, min(1280 - self.radius, px + math.cos(angle) * reach))
+        self.y = max(self.radius, min(720 - self.radius, py + math.sin(angle) * reach))
+
+        self.blink = 10
+
+    def update(self, px, py):
+        dx = px - self.x
+        dy = py - self.y
+        dist = math.sqrt(dx*dx + dy*dy) or 1
+        self.angle = math.atan2(dy, dx)
+
+        if dist > 5:
+            self.x += (dx/dist) * self.speed
+            self.y += (dy/dist) * self.speed
+
+        self.x = max(self.radius, min(1280 - self.radius, self.x))
+        self.y = max(self.radius, min(720 - self.radius, self.y))
+
+        if self.sword_cooldown > 0: self.sword_cooldown -= 1
+        if self.sword_swing    > 0: self.sword_swing    -= 1
+        if self.hurt_timer     > 0: self.hurt_timer     -= 1
+        if self.blink          > 0: self.blink          -= 1
+
+        self.teleport_timer -= 1
+        if self.teleport_timer <= 0:
+            self.teleport_timer = random.randint(70, 120)
+            self.teleport(px, py)
+
+        for g in self.ghosts:
+            g[2] -= 1
+        self.ghosts = [g for g in self.ghosts if g[2] > 0]
+
+        if self.shoot_cooldown > 0:
+            self.shoot_cooldown -= 1
+        else:
+            if dist > 110:
+                self.projectiles.append(EndBullet(self.x, self.y, dx, dy))
+                self.shoot_cooldown = self.shoot_interval
+
+        if self.hp <= self.max_hp // 2:
+            self.burst_timer -= 1
+            if self.burst_timer <= 0:
+                self.burst_timer = 130
+                spokes = 14 if self.hp > self.max_hp // 4 else 18
+                offset = random.uniform(0, math.pi * 2)
+                for i in range(spokes):
+                    a = offset + (2 * math.pi / spokes) * i
+                    self.projectiles.append(
+                        EndBullet(self.x, self.y, math.cos(a), math.sin(a))
+                    )
+
+        for p in self.projectiles:
+            p.update()
+        self.projectiles = [p for p in self.projectiles if p.alive]
+
+    def try_sword(self, px, py):
+        dx = px - self.x
+        dy = py - self.y
+        dist = math.sqrt(dx*dx + dy*dy)
+        if dist <= self.sword_range and self.sword_cooldown == 0:
+            self.sword_cooldown = 55
+            self.sword_swing    = 18
+            return True
+        return False
+
+    def hit(self):
+        self.hp -= 6
+        self.hurt_timer = 12
+
+    def draw(self, screen):
+        for gx, gy, life in self.ghosts:
+            ring = pygame.Surface((self.radius * 5, self.radius * 5), pygame.SRCALPHA)
+            size = int(self.radius + (20 - life) * 3)
+            pygame.draw.circle(
+                ring, (190, 130, 240, int(life * 7)),
+                (self.radius * 2, self.radius * 2), size, 3
+            )
+            screen.blit(ring, (int(gx) - self.radius * 2, int(gy) - self.radius * 2))
+
+        cx, cy = int(self.x), int(self.y)
+        r = self.radius
+        hurt = self.hurt_timer > 0
+        body_col = (255, 120, 120) if hurt else self.body_color
+
+        if self.blink > 0 and (self.blink // 3) % 2 == 0:
+            return
+
+        glow = pygame.Surface((r*4, r*4), pygame.SRCALPHA)
+        pygame.draw.circle(glow, (160, 90, 220, 45), (r*2, r*2), r*2)
+        screen.blit(glow, (cx - r*2, cy - r*2))
+
+        shadow = pygame.Surface((r*2+10, 18), pygame.SRCALPHA)
+        pygame.draw.ellipse(shadow, (0, 0, 0, 70), shadow.get_rect())
+        screen.blit(shadow, (cx - r - 5, cy + r - 7))
+
+        pygame.draw.circle(screen, body_col, (cx, cy), r)
+        pygame.draw.circle(screen, self.core_color, (cx, cy), r - 12)
+        pygame.draw.circle(screen, self.dark_color, (cx, cy), r - 22)
+
+        for base_angle, length in self.runes:
+            a = base_angle + self.angle * 0.3
+            rx = cx + int(math.cos(a) * length)
+            ry = cy + int(math.sin(a) * length)
+            pygame.draw.circle(screen, (150, 100, 200), (rx, ry), 2)
+
+        eye_off = r // 2
+        ex = cx + int(math.cos(self.angle) * eye_off)
+        ey = cy + int(math.sin(self.angle) * eye_off)
+        px_ = -math.sin(self.angle) * 11
+        py_ =  math.cos(self.angle) * 11
+
+        for epx, epy in [(ex+px_, ey+py_), (ex-px_, ey-py_)]:
+            eg = pygame.Surface((26, 26), pygame.SRCALPHA)
+            pygame.draw.circle(eg, (*self.eye_color, 110), (13, 13), 13)
+            screen.blit(eg, (int(epx)-13, int(epy)-13))
+            pygame.draw.circle(screen, self.eye_color, (int(epx), int(epy)), 6)
+            pygame.draw.circle(screen, (255, 235, 255), (int(epx), int(epy)), 2)
+
+        swing_extra = math.sin(self.sword_swing/18*math.pi)*1.0 if self.sword_swing > 0 else 0
+        sa = self.angle + swing_extra
+        sx1 = cx + int(math.cos(sa) * (r + 5))
+        sy1 = cy + int(math.sin(sa) * (r + 5))
+        sx2 = cx + int(math.cos(sa) * (r + self.sword_length))
+        sy2 = cy + int(math.sin(sa) * (r + self.sword_length))
+
+        sg = pygame.Surface((1280, 720), pygame.SRCALPHA)
+        pygame.draw.line(sg, (180, 110, 240, 70), (sx1, sy1), (sx2, sy2), 13)
+        screen.blit(sg, (0, 0))
+        pygame.draw.line(screen, (90, 60, 130), (sx1, sy1), (sx2, sy2), 6)
+        pygame.draw.line(screen, self.sword_color, (sx1, sy1), (sx2, sy2), 3)
+
+        tg = pygame.Surface((30, 30), pygame.SRCALPHA)
+        pygame.draw.circle(tg, (220, 170, 255, 170), (15, 15), 13)
+        screen.blit(tg, (sx2 - 15, sy2 - 15))
+        pygame.draw.circle(screen, (240, 215, 255), (sx2, sy2), 4)
+
+        bar_w, bar_h = 90, 9
+        bx = cx - bar_w//2
+        by = cy - r - 28
+        pygame.draw.rect(screen, (40, 28, 56),   (bx, by, bar_w, bar_h), border_radius=4)
+        fill = int(bar_w * max(self.hp, 0) / self.max_hp)
+        if fill > 0:
+            bar_col = (180, 120, 230) if self.hp > self.max_hp//2 else (230, 170, 60)
+            pygame.draw.rect(screen, bar_col, (bx, by, fill, bar_h), border_radius=4)
+        pygame.draw.rect(screen, (255, 255, 255), (bx, by, bar_w, bar_h), 1, border_radius=4)
+
+
 class MoonBoss:
     def __init__(self):
         self.x = 900.0
         self.y = 360.0
         self.radius = 40
-        self.hp = 15
+        self.hp = 30
         self.max_hp = 15
         self.speed = 2.2
         self.angle = 0
@@ -247,7 +466,7 @@ class MoonBoss:
         bx = cx - bar_w//2
         by = cy - r - 28
         pygame.draw.rect(screen, (60, 60, 60),   (bx, by, bar_w, bar_h), border_radius=4)
-        fill = int(bar_w * self.hp / self.max_hp)
+        fill = int(bar_w * max(self.hp, 0) / self.max_hp)
         if fill > 0:
             bar_col = (180, 180, 200) if self.hp > self.max_hp//2 else (220, 180, 50)
             pygame.draw.rect(screen, bar_col, (bx, by, fill, bar_h), border_radius=4)
@@ -450,20 +669,21 @@ class Enemy:
         bx = cx - bar_w // 2
         by = cy - self.radius - 26
         pygame.draw.rect(screen, (80, 0, 0), (bx, by, bar_w, bar_h), border_radius=4)
-        fill = int(bar_w * self.hp / self.max_hp)
+        fill = int(bar_w * max(self.hp, 0) / self.max_hp)
         if fill > 0:
             pygame.draw.rect(screen, (220, 40, 40), (bx, by, fill, bar_h), border_radius=4)
         pygame.draw.rect(screen, (255, 255, 255), (bx, by, bar_w, bar_h), 1, border_radius=4)
 
 
 class FightPlayer:
-    def __init__(self):
+    def __init__(self, hearts=5, guns=1):
         self.x = 300.0
         self.y = 360.0
         self.radius = 20
         self.speed = 4
-        self.hp = 5
-        self.max_hp = 5
+        self.hp = hearts
+        self.max_hp = hearts
+        self.guns = guns
         self.shoot_cooldown = 0
         self.hurt_timer = 0
         self.invincible = 0
@@ -502,7 +722,7 @@ class FightPlayer:
             return True
         return False
 
-    def draw(self, screen):
+    def draw(self, screen, aim_base=None):
         cx, cy = int(self.x), int(self.y)
 
         if self.invincible > 0 and (self.invincible // 5) % 2 == 0:
@@ -517,13 +737,16 @@ class FightPlayer:
         pygame.draw.circle(screen, color, (cx, cy), self.radius)
         pygame.draw.circle(screen, (180, 255, 180), (cx, cy), self.radius - 6)
 
-        gx = cx + int(math.cos(self.angle) * (self.radius + 14))
-        gy = cy + int(math.sin(self.angle) * (self.radius + 14))
-        pygame.draw.line(screen, (80, 80, 80), (cx, cy), (gx, gy), 7)
-        pygame.draw.line(screen, (160, 160, 160), (cx, cy), (gx, gy), 4)
+        base = self.angle if aim_base is None else aim_base
+
+        for angle in spread_angles(base, self.guns, aim_base is not None):
+            gx = cx + int(math.cos(angle) * (self.radius + 14))
+            gy = cy + int(math.sin(angle) * (self.radius + 14))
+            pygame.draw.line(screen, (80, 80, 80), (cx, cy), (gx, gy), 7)
+            pygame.draw.line(screen, (160, 160, 160), (cx, cy), (gx, gy), 4)
 
 
-def draw_hud(screen, fight_player, enemy, font, small_font):
+def draw_hud(screen, fight_player, enemy, font, small_font, loadout):
     for i in range(fight_player.max_hp):
         filled = i < fight_player.hp
         color = (220, 50, 50) if filled else (80, 30, 30)
@@ -536,10 +759,17 @@ def draw_hud(screen, fight_player, enemy, font, small_font):
     label = small_font.render("YOU", False, (200, 200, 200))
     screen.blit(label, (20, 54))
 
+    gun = small_font.render(f"{loadout['weapon']}  x{loadout['guns']}", False, (190, 210, 235))
+    screen.blit(gun, (20, 78))
+
     name_surf = font.render(enemy.name, False, (255, 255, 255))
     screen.blit(name_surf, (1280 // 2 - name_surf.get_width() // 2, 16))
 
-    ctrl = small_font.render("WASD move  |  CLICK shoot", False, (180, 180, 180))
+    hint = "WASD move  |  HOLD CLICK shoot"
+    if loadout["auto"]:
+        hint = "WASD move  |  AUTO SHOOT ON"
+
+    ctrl = small_font.render(hint, False, (180, 180, 180))
     screen.blit(ctrl, (1280 // 2 - ctrl.get_width() // 2, 690))
 
 
@@ -578,7 +808,10 @@ def result_screen(screen, won, font, big_font):
                 waiting = False
 
 
-def run_fight(screen, world):
+def run_fight(screen, world, loadout=None):
+    loadout = dict(DEFAULT_LOADOUT, **(loadout or {}))
+    abilities = loadout["abilities"]
+
     clock = pygame.time.Clock()
     font = pygame.font.SysFont("slkscr", 30)
     small_font = pygame.font.SysFont("slkscr", 20)
@@ -593,32 +826,42 @@ def run_fight(screen, world):
         bg_top = (180, 178, 170)
         bg_bot = (210, 208, 200)
         particle_color = (200, 198, 190)
-        bg_image = None
-
-        path = find_moon_png()
-        if path:
-            try:
-                bg_image = pygame.image.load(path).convert()
-                bg_image = pygame.transform.scale(bg_image, (1280, 720))
-                print(f"[fight/moon] loaded background from: {os.path.abspath(path)}")
-            except Exception as e:
-                print(f"[fight/moon] found {path} but could not load it: {e}")
-        else:
-            print("[fight/moon] WARNING: moon.png not found, using flat colors.")
+        bg_image = backgrounds.get("moon")
+    elif world == "end":
+        bg_top = (14, 8, 26)
+        bg_bot = (34, 20, 52)
+        particle_color = (190, 140, 235)
+        bg_image = backgrounds.get("end")
     else:  # fire
         bg_top = (60, 10, 5)
         bg_bot = (140, 40, 10)
         particle_color = (255, 140, 30)
         bg_image = None
 
-    fight_player = FightPlayer()
+    fight_player = FightPlayer(loadout["hearts"], loadout["guns"])
     if world == "moon":
         enemy = MoonBoss()
+    elif world == "end":
+        enemy = EndBoss()
     else:
         enemy = Enemy(world)
 
     bullets = []
     particles = []
+    auto_angle = 0.0
+
+    if abilities:
+        abilities.reset()
+
+    def frozen():
+        return bool(abilities and abilities.is_active("freeze"))
+
+    def shielded():
+        return bool(abilities and abilities.is_active("shield"))
+
+    def hurt_player():
+        if not shielded():
+            fight_player.take_hit()
 
     for _ in range(30):
         particles.append({
@@ -644,27 +887,45 @@ def run_fight(screen, world):
                 if event.key == pygame.K_ESCAPE:
                     return False
 
-            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                if fight_player.shoot_cooldown == 0:
-                    mx, my = event.pos
-                    dx = mx - fight_player.x
-                    dy = my - fight_player.y
-                    bullets.append(Bullet(fight_player.x, fight_player.y, dx, dy))
-                    fight_player.shoot_cooldown = 18
+                if abilities:
+                    ability_key = ability_for_keypress(event.key)
+
+                    if ability_key == "superkill":
+                        if abilities.trigger("superkill"):
+                            enemy.hp -= max(1, enemy.max_hp // 2)
+                            enemy.hurt_timer = 14
+                    elif ability_key:
+                        abilities.trigger(ability_key)
+
+        if abilities:
+            abilities.tick()
 
         keys = pygame.key.get_pressed()
         fight_player.update(keys)
-        enemy.update(fight_player.x, fight_player.y)
 
-        if enemy.try_sword(fight_player.x, fight_player.y):
-            fight_player.take_hit()
+        auto_angle += 0.17
+
+        if (loadout["auto"] or pygame.mouse.get_pressed()[0]) and fight_player.shoot_cooldown == 0:
+            base = auto_angle if loadout["auto"] else fight_player.angle
+
+            for angle in spread_angles(base, loadout["guns"], loadout["auto"]):
+                bullets.append(Bullet(fight_player.x, fight_player.y,
+                                      math.cos(angle), math.sin(angle)))
+
+            fight_player.shoot_cooldown = loadout["cooldown"]
+
+        if not frozen():
+            enemy.update(fight_player.x, fight_player.y)
+
+            if enemy.try_sword(fight_player.x, fight_player.y):
+                hurt_player()
 
         for p in enemy.projectiles:
             dx2 = p.x - fight_player.x
             dy2 = p.y - fight_player.y
             if math.sqrt(dx2 * dx2 + dy2 * dy2) <= fight_player.radius + p.radius:
                 p.alive = False
-                fight_player.take_hit()
+                hurt_player()
 
         for b in bullets:
             b.update()
@@ -676,7 +937,10 @@ def run_fight(screen, world):
             dy = b.y - enemy.y
             if math.sqrt(dx * dx + dy * dy) <= enemy.radius + b.radius:
                 b.alive = False
-                enemy.hit()
+
+                for _ in range(loadout["damage"]):
+                    enemy.hit()
+
                 for _ in range(6):
                     particles.append({
                         "x": enemy.x + random.uniform(-10, 10),
@@ -741,7 +1005,19 @@ def run_fight(screen, world):
         screen.blit(arena_surf, (0, 0))
 
         enemy.draw(screen)
-        fight_player.draw(screen)
+
+        if frozen():
+            chill = pygame.Surface((enemy.radius * 4, enemy.radius * 4), pygame.SRCALPHA)
+            pygame.draw.circle(chill, (120, 200, 255, 70),
+                               (enemy.radius * 2, enemy.radius * 2), enemy.radius + 8)
+            screen.blit(chill, (int(enemy.x) - enemy.radius * 2, int(enemy.y) - enemy.radius * 2))
+
+        fight_player.draw(screen, auto_angle if loadout["auto"] else None)
+
+        if shielded():
+            ring = pygame.Surface((110, 110), pygame.SRCALPHA)
+            pygame.draw.circle(ring, (245, 215, 95, 90), (55, 55), 46, 5)
+            screen.blit(ring, (int(fight_player.x) - 55, int(fight_player.y) - 55))
 
         for b in bullets:
             b.draw(screen)
@@ -749,7 +1025,10 @@ def run_fight(screen, world):
         for p in enemy.projectiles:
             p.draw(screen)
 
-        draw_hud(screen, fight_player, enemy, font, small_font)
+        draw_hud(screen, fight_player, enemy, font, small_font, loadout)
+
+        if abilities:
+            abilities.draw(640 - abilities.width() // 2, 628)
 
         pygame.display.flip()
 

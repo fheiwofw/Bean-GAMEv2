@@ -24,19 +24,26 @@ class Menu:
         self.button_font = pygame.font.SysFont("slkscr", 40)
         self.small_font = pygame.font.SysFont("slkscr", 22)
 
-        center = self.width // 2 - 100
+        left_column = self.width // 2 - 220
+        right_column = self.width // 2 + 20
 
-        button_y = 250
+        button_y = 290
 
-        self.start_button = pygame.Rect(center, button_y, 200, 55)
-        self.exit_button = pygame.Rect(center, button_y + 65, 200, 55)
-        self.about_button = pygame.Rect(center, button_y + 130, 200, 55)
-        self.codes_button = pygame.Rect(center, button_y + 195, 200, 55)
-        self.world_button = pygame.Rect(center, button_y + 260, 200, 55)
-        self.index_button = pygame.Rect(center, button_y + 325, 200, 55)
+        self.start_button = pygame.Rect(left_column, button_y, 200, 55)
+        self.world_button = pygame.Rect(left_column, button_y + 65, 200, 55)
+        self.index_button = pygame.Rect(left_column, button_y + 130, 200, 55)
+
+        self.music_button = pygame.Rect(right_column, button_y, 200, 55)
+        self.about_button = pygame.Rect(right_column, button_y + 65, 200, 55)
+        self.exit_button = pygame.Rect(right_column, button_y + 130, 200, 55)
+
+        self.minigames_button = pygame.Rect(left_column, button_y + 195, 440, 55)
+        self.guns_button = pygame.Rect(left_column, button_y + 260, 440, 55)
 
         self.reset_button = pygame.Rect(20, self.height - 60, 180, 40)
         self.name_button = pygame.Rect(215, self.height - 60, 200, 40)
+        self.rebirth_button = pygame.Rect(430, self.height - 60, 180, 40)
+        self.codes_button = pygame.Rect(self.width - 200, self.height - 60, 180, 40)
 
         self.show_about = False
         self.show_reset_confirm = False
@@ -84,69 +91,75 @@ class Menu:
         )
 
 
-    def draw_reset_button(self):
+    def draw_small_button(self, rect, text, base, hover, text_color):
 
         mouse = pygame.mouse.get_pos()
 
-        color = (
-            (180,50,50)
-            if self.reset_button.collidepoint(mouse)
-            else
-            (140,40,40)
-        )
+        color = hover if rect.collidepoint(mouse) else base
 
         pygame.draw.rect(
             self.screen,
             color,
-            self.reset_button,
+            rect,
             border_radius=8
         )
 
         label = self.small_font.render(
-            "RESET SAVE",
+            text,
             False,
-            (255,200,200)
+            text_color
         )
 
         self.screen.blit(
             label,
             (
-                self.reset_button.centerx - label.get_width()//2,
-                self.reset_button.centery - label.get_height()//2
+                rect.centerx - label.get_width()//2,
+                rect.centery - label.get_height()//2
             )
+        )
+
+
+    def draw_reset_button(self):
+
+        self.draw_small_button(
+            self.reset_button,
+            "RESET SAVE",
+            (140,40,40),
+            (180,50,50),
+            (255,200,200)
         )
 
 
     def draw_name_button(self):
 
-        mouse = pygame.mouse.get_pos()
-
-        color = (
-            (70, 90, 120)
-            if self.name_button.collidepoint(mouse)
-            else
-            (50, 65, 90)
-        )
-
-        pygame.draw.rect(
-            self.screen,
-            color,
+        self.draw_small_button(
             self.name_button,
-            border_radius=8
-        )
-
-        label = self.small_font.render(
             "CHANGE NAME",
-            False,
+            (50, 65, 90),
+            (70, 90, 120),
             (210, 225, 245)
         )
 
-        self.screen.blit(
-            label,
-            (
-                self.name_button.centerx - label.get_width()//2,
-                self.name_button.centery - label.get_height()//2
-            )
+
+    def draw_rebirth_button(self):
+
+        self.draw_small_button(
+            self.rebirth_button,
+            "REBIRTH",
+            (105, 55, 140),
+            (135, 75, 175),
+            (235, 215, 250)
+        )
+
+
+    def draw_codes_button(self):
+
+        self.draw_small_button(
+            self.codes_button,
+            "CODES",
+            (50, 80, 55),
+            (70, 110, 75),
+            (215, 240, 215)
         )
 
 
@@ -349,7 +362,41 @@ class Menu:
 
 
 
-    def run(self):
+    def fade(self, alphas):
+
+        self.draw_leaderboard()
+
+        snapshot = self.screen.copy()
+
+        overlay = pygame.Surface(
+            (self.width, self.height)
+        )
+
+        overlay.fill((0,0,0))
+
+        for alpha in alphas:
+
+            overlay.set_alpha(alpha)
+
+            self.screen.blit(snapshot, (0,0))
+            self.screen.blit(overlay, (0,0))
+
+            pygame.display.flip()
+            pygame.time.delay(10)
+
+
+    def fade_out(self, step=40):
+
+        self.fade(range(0, 256, step))
+
+
+    def fade_in(self, step=40):
+
+        self.fade(range(255, -1, -step))
+
+
+
+    def run(self, fade=False):
 
         while True:
 
@@ -361,14 +408,21 @@ class Menu:
 
             if not self.show_about and not self.show_reset_confirm:
 
-                self.draw_button(self.start_button,"START")
-                self.draw_button(self.exit_button,"EXIT")
-                self.draw_button(self.about_button,"ABOUT")
-                self.draw_button(self.codes_button,"CODES")
+                self.draw_button(self.start_button, "START")
                 self.draw_button(self.world_button, "WORLDS")
                 self.draw_button(self.index_button, "INDEX")
+
+                self.draw_button(self.music_button, "MUSIC")
+                self.draw_button(self.about_button, "ABOUT")
+                self.draw_button(self.exit_button, "EXIT")
+
+                self.draw_button(self.minigames_button, "MINIGAMES")
+                self.draw_button(self.guns_button, "GUNS")
+
                 self.draw_reset_button()
                 self.draw_name_button()
+                self.draw_rebirth_button()
+                self.draw_codes_button()
 
 
 
@@ -379,6 +433,12 @@ class Menu:
             if self.show_reset_confirm:
 
                 yes_rect,no_rect = self.draw_reset_confirm()
+
+
+            if fade:
+
+                fade = False
+                self.fade_in()
 
 
 
@@ -421,6 +481,7 @@ class Menu:
                         if self.start_button.collidepoint(pos):
 
                             click_sound.play()
+                            self.fade_out()
                             return "start"
 
 
@@ -452,6 +513,30 @@ class Menu:
 
                             click_sound.play()
                             return "index"
+
+
+                        elif self.music_button.collidepoint(pos):
+
+                            click_sound.play()
+                            return "music"
+
+
+                        elif self.minigames_button.collidepoint(pos):
+
+                            click_sound.play()
+                            return "minigames"
+
+
+                        elif self.guns_button.collidepoint(pos):
+
+                            click_sound.play()
+                            return "guns"
+
+
+                        elif self.rebirth_button.collidepoint(pos):
+
+                            click_sound.play()
+                            return "rebirth"
 
 
                         elif self.reset_button.collidepoint(pos):

@@ -7,6 +7,8 @@ SAVE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "savegame.j
 
 MAX_LEADERBOARD_ENTRIES = 10
 
+DEFAULT_MUSIC = "music.mp3"
+
 
 def load_data():
     try:
@@ -19,7 +21,7 @@ def load_data():
 
 def save_data(bean, speed_level, auto_collect_owned, trap_reduction, trap_chance,
               used_codes, current_world, water_unlocked, fire_unlocked,
-              collected_beans, moon_unlocked=False):
+              collected_beans, moon_unlocked=False, end_unlocked=False):
 
     # Start from what's already on disk so keys we don't manage here
     # (leaderboard, player_name, best_score) are not wiped out.
@@ -39,6 +41,7 @@ def save_data(bean, speed_level, auto_collect_owned, trap_reduction, trap_chance
         "water_unlocked": water_unlocked,
         "fire_unlocked": fire_unlocked,
         "moon_unlocked": moon_unlocked,
+        "end_unlocked": end_unlocked,
 
         "collected_beans": collected_beans
     })
@@ -69,6 +72,7 @@ def reset_save(keep_leaderboard=False, keep_name=False):
         "water_unlocked": False,
         "fire_unlocked": False,
         "moon_unlocked": False,
+        "end_unlocked": False,
 
         "collected_beans": {
             "normal": False,
@@ -76,6 +80,8 @@ def reset_save(keep_leaderboard=False, keep_name=False):
             "rainbow": False,
             "legendary": False
         },
+
+        "music_choice": DEFAULT_MUSIC,
 
         # RESET SAVE means reset -- the board goes too.
         "leaderboard": old.get("leaderboard", []) if keep_leaderboard else [],
@@ -217,6 +223,26 @@ def get_best_score():
 def set_best_score(score):
     data = load_data()
     data["best_score"] = max(int(data.get("best_score", 0)), int(score))
+
+    with open(SAVE_FILE, "w") as f:
+        json.dump(data, f, indent=4)
+
+
+# --------------------------------------------------------------------- music
+
+def get_music_choice():
+    """Filename of the chosen track, or "" for no music."""
+    data = load_data()
+
+    if "music_choice" not in data:
+        return DEFAULT_MUSIC
+
+    return str(data.get("music_choice", ""))
+
+
+def set_music_choice(filename):
+    data = load_data()
+    data["music_choice"] = str(filename) if filename else ""
 
     with open(SAVE_FILE, "w") as f:
         json.dump(data, f, indent=4)
