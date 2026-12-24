@@ -1,5 +1,5 @@
 {
-    "score": 0,
+    "score": 256,
     "speed_level": 0,
     "auto_collect_owned": false,
     "trap_reduction": 0,
@@ -11,13 +11,18 @@
     "moon_unlocked": false,
     "end_unlocked": false,
     "collected_beans": {
-        "normal": false,
-        "gold": false,
-        "rainbow": false,
-        "legendary": false
+        "normal": true,
+        "gold": true,
+        "rainbow": true,
+        "legendary": true
     },
     "music_choice": "music.mp3",
-    "leaderboard": [],
-    "player_name": "",
-    "best_score": 0
+    "leaderboard": [
+        {
+            "name": "SHREAKUG",
+            "score": 257
+        }
+    ],
+    "player_name": "SHREAKUG",
+    "best_score": 257
 }

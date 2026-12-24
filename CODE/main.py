@@ -27,6 +27,7 @@ from upgrades import (load_upgrades, save_upgrades, clear_upgrades, can_upgrade,
                       bullet_damage, gun_count, spread_angles, auto_shoot_owned,
                       abilities_owned)
 from abilities import Abilities, ability_for_keypress
+from pickup import Field, FIELD_SIZE
 from weapons import (load_state, clear_state, damage_mult, cooldown_mult,
                      weapon_name, run_weapon_screen)
 
@@ -52,6 +53,9 @@ MUSIC_TRACKS = [
 SCORE_PER_ENEMY = 20
 HURT_COOLDOWN = 60
 BOSS_EVERY = 10
+# ENDER ATTACK drips extra spawns in rather than setting the threshold every
+# frame -- with no cap on enemies that would spawn sixty a second.
+RUSH_RATE = SCORE_PER_ENEMY / 120.0
 
 GUN_HOLD = 22
 GUN_LENGTH = 38
@@ -66,6 +70,10 @@ HEART_WIDTH = 36
 HUD_MARGIN = 20
 
 WORLD_MULTIPLIER = {"end": 4}
+
+# Chain pickups inside the window to climb the ladder. Highest tier first.
+COMBO_WINDOW = 120
+COMBO_TIERS = ((35, 8), (20, 5), (10, 3), (5, 2))
 
 # Every shop row whose cost and level live in upgrades.py. A new row needs an
 # entry here and nothing else -- forgetting one is what made ABILITIES unbuyable.
@@ -118,11 +126,6 @@ for i in range(1, 4):
     img = pygame.transform.smoothscale(img, (50, 50))
     trap_imgs.append(img)
 
-normal_bean_img = pygame.transform.smoothscale(
-    pygame.image.load('../IMG/coffee/coffee bean.png').convert_alpha(),
-    (50, 50)
-)
-
 # Resolve asset paths relative to THIS file, not the current working directory.
 _here = os.path.dirname(os.path.abspath(__file__))
 
@@ -152,6 +155,19 @@ def get_bg(world):
 def bean_multiplier():
     return WORLD_MULTIPLIER.get(current_world, 1) * rebirth_bonus(rebirths)
 
+
+def field_size():
+    """Events that used to speed up respawns now thicken the field instead."""
+    return max(4, int(FIELD_SIZE / events.respawn_mult()))
+
+
+def combo_mult(streak):
+    for need, mult in COMBO_TIERS:
+        if streak >= need:
+            return mult
+
+    return 1
+
 BG = get_bg(current_world)
 
 confetti_x, confetti_y = 0, 0
@@ -170,6 +186,7 @@ bean = Bean(
 )
 bean.score = 0
 floating_texts = []
+field = Field(screen, bean)
 grenades = Grenades(screen, max_grenades(upgrades))
 abilities = Abilities(screen)
 events = EventManager(screen, screen_width, screen_height)
@@ -915,7 +932,7 @@ def fight_loadout():
 
 
 def use_ability(key):
-    global enemy
+    global enemies
 
     if not abilities_owned(upgrades) or not abilities.trigger(key):
         return
@@ -925,9 +942,10 @@ def use_ability(key):
 
     bullets.clear()
 
-    if enemy is not None:
-        reward_kill(enemy)
-        enemy = None
+    for foe in enemies:
+        reward_kill(foe)
+
+    enemies = []
 
 
 def reward_kill(dead):
@@ -1022,7 +1040,7 @@ def draw_first_frame():
     screen.blit(BG, (0, 0))
     player_sprite.draw(screen)
     draw_gun()
-    bean.draw()
+    field.draw()
     bean.draw_score()
     draw_hearts()
     draw_grenades()
@@ -1123,37 +1141,42 @@ def handle_menu_choice(choice):
 
 
 def clear_combat():
-    global player_health, hurt_timer, enemy_progress, enemy, bullets, enemy_shield
-    global shoot_timer, enemies_spawned
+    global player_health, hurt_timer, enemy_progress, enemies, bullets
+    global shoot_timer, enemies_spawned, combo, combo_timer
 
     player_health = max_health
     hurt_timer = 0
     shoot_timer = 0
     enemies_spawned = 0
     enemy_progress = 0
-    enemy = None
-    enemy_shield = None
+    enemies = []
     bullets = []
+    combo = 0
+    combo_timer = 0
     grenades.reset()
     abilities.reset()
     events.clear()
+    field.clear()
 
 
 def throw_grenade():
-    global enemy, bullets
+    global enemies, bullets
 
-    if enemy is None:
+    if not enemies:
         return
 
     if not grenades.use():
         return
 
-    floating_texts.append(
-        FloatingText(enemy.rect.centerx, enemy.rect.top, "BOOM!"))
-    floating_texts.append(
-        FloatingText(enemy.rect.centerx, enemy.rect.top - 40, "ENEMY DOWN!"))
+    for foe in enemies:
+        floating_texts.append(
+            FloatingText(foe.rect.centerx, foe.rect.top, "BOOM!"))
 
-    enemy = None
+    floating_texts.append(
+        FloatingText(player.rect.centerx, player.rect.top - 40,
+                     f"{len(enemies)} DOWN!"))
+
+    enemies = []
     bullets = []
 
 
@@ -1219,45 +1242,8 @@ player.base_speed = 5 + speed_level
 player.speed = player.base_speed
 
 
-def spawn_bean():
-    bean.rect.topleft = (random.randint(0, 1200), random.randint(0, 650))
-    bean.trap_checked = False
-
-    roll = random.random()
-    gold_edge = bean.gold_chance
-    rainbow_edge = gold_edge + bean.rainbow_chance
-    trap_edge = rainbow_edge + trap_chance * events.trap_mult()
-    crate_edge = trap_edge + bean.crate_bean_chance
-    heart_edge = crate_edge + bean.heart_crate_chance
-
-    if roll < bean.legendary_chance:
-        bean.become("legendary", bean.legendary_bean)
-
-    elif roll < gold_edge:
-        bean.become("gold", bean.gold_bean)
-
-    elif roll < rainbow_edge:
-        bean.become("rainbow", bean.rainbow_bean)
-
-    elif roll < trap_edge:
-        bean.hidden_trap_img = random.choice(trap_imgs)
-        bean.become("trap", normal_bean_img)
-
-    elif roll < crate_edge:
-        bean.become("crate", bean.crate_bean)
-
-    elif roll < heart_edge and player_health < max_health:
-        bean.become("heart", bean.heart_crate)
-
-    else:
-        bean.become("normal", normal_bean_img)
-
-    bean.rect = bean.img.get_rect(topleft=bean.rect.topleft)
-
-
-bean_visible = True
-bean_respawn_time = 0
-bean_delay = 250
+combo = 0
+combo_timer = 0
 
 confetti_scores = list(MILESTONES)
 confetti_active = False
@@ -1273,8 +1259,7 @@ shoot_timer = 0
 # fire for a returning player, who starts with their all-time best loaded.
 enemy_progress = 0
 enemies_spawned = 0
-enemy = None
-enemy_shield = None
+enemies = []
 bullets = []
 
 draw_first_frame()
@@ -1407,122 +1392,95 @@ while running:
         if events.hole_hit(player.rect):
             enter_dimension()
 
-        if events.jitter() and bean_visible and random.random() < 0.012:
-            bean.rect.topleft = (random.randint(0, 1200), random.randint(0, 650))
+        field.update(
+            player.rect,
+            magnet=magnet_speed(upgrades) if auto_collect_owned else 0,
+            jitter=events.jitter(),
+            pull=events.apply_pull if events.is_active() else None
+        )
 
-        if bean_visible:
-            events.apply_pull(bean.rect, 3)
+        taken = field.collect(player.rect)
 
-        bean_range = bean.rect.inflate(100, 100)
-
-        if player.rect.colliderect(bean_range):
-            if not bean.triggered:
-                bean.triggered = True
-                if bean.is_trap:
-                    bean.img = bean.hidden_trap_img
+        if combo_timer > 0:
+            combo_timer -= 1
         else:
-            bean.triggered = False
+            combo = 0
 
-        if auto_collect_owned and bean_visible:
-            bx, by = bean.rect.centerx, bean.rect.centery
-            px, py = player.rect.centerx, player.rect.centery
-            ddx, ddy = px - bx, py - by
-            dist = math.sqrt(ddx * ddx + ddy * ddy)
-            if dist > 1:
-                speed_drift = magnet_speed(upgrades)
-                bean.rect.x += (ddx / dist) * speed_drift
-                bean.rect.y += (ddy / dist) * speed_drift
-
-        current_time = pygame.time.get_ticks()
-
-        if bean_visible and player.rect.colliderect(bean.rect):
+        for pickup in taken:
             collect_sound.play()
             collect_sound.set_volume(0.3)
             player.boost_timer = 135
             events.count_bean()
 
-            if not (bean.is_trap or bean.is_crate_bean or bean.is_heart_crate):
-                if bean.is_gold:
-                    collected_beans["gold"] = True
-                elif bean.is_rainbow:
-                    collected_beans["rainbow"] = True
-                elif bean.is_legendary:
-                    collected_beans["legendary"] = True
-                else:
-                    collected_beans["normal"] = True
-
-            if bean.is_trap:
+            if pickup.kind == "trap":
                 bean.score -= 1
-                floating_texts.append(FloatingText(player.rect.centerx, bean.rect.top, "-1 TRAP!"))
+                combo = 0
+                combo_timer = 0
+                floating_texts.append(
+                    FloatingText(pickup.rect.centerx, pickup.rect.top, "-1 TRAP!"))
 
-            elif bean.is_crate_bean:
+            elif pickup.kind == "crate":
                 if grenades.is_full():
                     floating_texts.append(
-                        FloatingText(player.rect.centerx, bean.rect.top, "GRENADES FULL!"))
+                        FloatingText(pickup.rect.centerx, pickup.rect.top, "GRENADES FULL!"))
                 else:
                     grenades.add()
                     floating_texts.append(
-                        FloatingText(player.rect.centerx, bean.rect.top, "+1 GRENADE!"))
+                        FloatingText(pickup.rect.centerx, pickup.rect.top, "+1 GRENADE!"))
 
-            elif bean.is_heart_crate:
+            elif pickup.kind == "heart":
                 player_health = min(player_health + 1, max_health)
                 floating_texts.append(
-                    FloatingText(player.rect.centerx, bean.rect.top, "+1 HEART!"))
+                    FloatingText(pickup.rect.centerx, pickup.rect.top, "+1 HEART!"))
 
             else:
-                if getattr(bean, "is_gold", False):
-                    gain, kind = 3, " GOLD"
-                elif getattr(bean, "is_rainbow", False):
-                    gain, kind = 5, " RAINBOW"
-                elif getattr(bean, "is_legendary", False):
-                    gain, kind = 10, " LEGENDARY"
-                else:
-                    gain, kind = 1, ""
+                collected_beans[pickup.kind] = True
+                combo += 1
+                combo_timer = COMBO_WINDOW
 
-                gain *= bean_multiplier() * events.bean_bonus()
+                streak = combo_mult(combo)
+                gain = pickup.value * bean_multiplier() * events.bean_bonus() * streak
                 bean.score += gain
                 enemy_progress += gain
 
+                tag = f" x{streak}" if streak > 1 else ""
                 floating_texts.append(
-                    FloatingText(player.rect.centerx, bean.rect.top, f"+{gain}{kind}!"))
+                    FloatingText(pickup.rect.centerx, pickup.rect.top, f"+{gain}{tag}!"))
 
-            bean.become("normal", bean.img)
-
+        if taken:
             save_data(bean, speed_level, auto_collect_owned, trap_reduction, trap_chance,
                       used_codes, current_world, water_unlocked, fire_unlocked, collected_beans,
                       moon_unlocked, end_unlocked)
 
-            bean_visible = False
-            bean_respawn_time = current_time + int(bean_delay * events.respawn_mult())
-
-        if not bean_visible and pygame.time.get_ticks() >= bean_respawn_time:
-            spawn_bean()
-            bean_visible = True
-            bean.triggered = False
+        field.refill(trap_chance * events.trap_mult(), trap_imgs,
+                     player_health < max_health, field_size())
 
         if bean.score < 0:
             bean.score = 0
 
-        if enemy is not None and events.is_active():
-            if enemy_shield is None:
-                enemy_shield = Shield()
-        else:
-            enemy_shield = None
-
         abilities.tick()
 
-        if enemy is not None and not abilities.is_active("freeze"):
-            enemy.chase(player.rect)
+        for foe in enemies:
+            if events.is_active():
+                if foe.shield is None:
+                    foe.shield = Shield()
+            else:
+                foe.shield = None
+
+            if not abilities.is_active("freeze"):
+                foe.chase(player.rect)
 
         if hurt_timer > 0:
             hurt_timer -= 1
 
-        elif (enemy is not None and player.rect.colliderect(enemy.rect)
-                and not abilities.is_active("shield")):
-            player_health -= 1
-            hurt_timer = HURT_COOLDOWN
-            floating_texts.append(
-                FloatingText(player.rect.centerx, player.rect.top, "-1 HEART!"))
+        elif not abilities.is_active("shield"):
+            for foe in enemies:
+                if player.rect.colliderect(foe.rect):
+                    player_health -= 1
+                    hurt_timer = HURT_COOLDOWN
+                    floating_texts.append(
+                        FloatingText(player.rect.centerx, player.rect.top, "-1 HEART!"))
+                    break
 
         if shoot_timer > 0:
             shoot_timer -= 1
@@ -1544,25 +1502,27 @@ while running:
             if not b.off_screen(screen_width, screen_height)
         ]
 
-        if enemy is not None:
-            for bullet in list(bullets):
-                if enemy is None:
-                    break
+        for bullet in list(bullets):
+            for foe in list(enemies):
+                if not bullet.rect.colliderect(foe.rect):
+                    continue
 
-                if bullet.rect.colliderect(enemy.rect):
+                if bullet in bullets:
                     bullets.remove(bullet)
 
-                    if enemy_shield and enemy_shield.blocks(bullet.rect, enemy.rect):
-                        floating_texts.append(
-                            FloatingText(bullet.rect.centerx, bullet.rect.centery, "BLOCKED!"))
-                        continue
+                if foe.shield and foe.shield.blocks(bullet.rect, foe.rect):
+                    floating_texts.append(
+                        FloatingText(bullet.rect.centerx, bullet.rect.centery, "BLOCKED!"))
+                    break
 
-                    for _ in range(shot_damage()):
-                        enemy.take_hit()
+                for _ in range(shot_damage()):
+                    foe.take_hit()
 
-                    if not enemy.alive():
-                        reward_kill(enemy)
-                        enemy = None
+                if not foe.alive():
+                    reward_kill(foe)
+                    enemies.remove(foe)
+
+                break
 
         if player_health <= 0:
             game_over()
@@ -1575,21 +1535,24 @@ while running:
             set_best_score(peak_score)
             submit_score(get_player_name(), peak_score)
 
-        if events.rush() and enemy is None:
-            enemy_progress = SCORE_PER_ENEMY
+        if events.rush():
+            enemy_progress += RUSH_RATE
 
-        if enemy_progress >= SCORE_PER_ENEMY and enemy is None:
+        while enemy_progress >= SCORE_PER_ENEMY:
             enemy_progress -= SCORE_PER_ENEMY
             enemies_spawned += 1
 
             if enemies_spawned % BOSS_EVERY == 0:
-                enemy = spawn_enemy(Boss)
+                foe = spawn_enemy(Boss)
                 floating_texts.append(
                     FloatingText(500, 240, "MEGA GOOBER!"))
             else:
-                enemy = spawn_enemy()
+                foe = spawn_enemy()
                 floating_texts.append(
                     FloatingText(540, 240, "ENEMY INCOMING!"))
+
+            foe.shield = None
+            enemies.append(foe)
 
     shake_x, shake_y = events.shake_offset()
 
@@ -1618,17 +1581,16 @@ while running:
     player_sprite.draw(screen)
     draw_gun()
 
-    if enemy is not None:
-        enemy.draw(screen)
+    for foe in enemies:
+        foe.draw(screen)
 
-        if enemy_shield:
-            enemy_shield.draw(screen, enemy.rect)
+        if foe.shield:
+            foe.shield.draw(screen, foe.rect)
 
     for bullet in bullets:
         bullet.draw(screen)
 
-    if bean_visible:
-        bean.draw()
+    field.draw()
 
     events.draw()
 
@@ -1645,6 +1607,18 @@ while running:
     gun_text = hint_font.render(
         f"GUN: {weapon_name(weapon_state)}  x{gun_count(upgrades)}", False, (205, 220, 245))
     screen.blit(gun_text, (14, hud_line))
+    hud_line += 22
+
+    if combo > 1:
+        streak = combo_mult(combo)
+        shade = (255, 215, 110) if streak > 1 else (215, 225, 240)
+
+        combo_text = hint_font.render(f"COMBO {combo}   {streak}X", False, shade)
+        screen.blit(combo_text, (14, hud_line))
+
+        bar_w = int(140 * combo_timer / COMBO_WINDOW)
+        pygame.draw.rect(screen, (50, 50, 55), (14, hud_line + 22, 140, 6), border_radius=3)
+        pygame.draw.rect(screen, shade, (14, hud_line + 22, bar_w, 6), border_radius=3)
 
     draw_hearts()
     draw_grenades()
@@ -1681,7 +1655,6 @@ while running:
     fps = clock.get_fps()
     fps_text = fps_font.render(f"FPS: {int(fps)}", False, (255, 255, 255))
     screen.blit(fps_text, (17, 675))
-
 
     pygame.display.flip()
     clock.tick(60)
