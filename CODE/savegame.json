@@ -1,5 +1,5 @@
 {
-    "score": 256,
+    "score": 4.0,
     "speed_level": 0,
     "auto_collect_owned": false,
     "trap_reduction": 0,
@@ -13,16 +13,16 @@
     "collected_beans": {
         "normal": true,
         "gold": true,
-        "rainbow": true,
-        "legendary": true
+        "rainbow": false,
+        "legendary": false
     },
     "music_choice": "music.mp3",
     "leaderboard": [
         {
-            "name": "SHREAKUG",
-            "score": 257
+            "name": "SHREKAUSARUS",
+            "score": 4
         }
     ],
-    "player_name": "SHREAKUG",
-    "best_score": 257
+    "player_name": "SHREKAUSARUS",
+    "best_score": 4
 }

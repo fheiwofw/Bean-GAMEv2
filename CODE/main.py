@@ -1,19 +1,33 @@
 import os
 
+# bean.py, player.py, menu.py, settings.py and dimension.py all load art with
+# bare '../IMG/...' paths, so the game only ran when launched from inside
+# CODE/. Anywhere else died on the first image load. Pin the working directory
+# here, before `from settings import *` loads every background.
+os.chdir(os.path.dirname(os.path.abspath(__file__)))
+
+import cutscene
+import endings
+import gear
+import polish
+import story
+import superstore
+import weapons
+
 from player import Player
 from menu import Menu
 from settings import *
 from bean import Bean
 from leaderboard import Leaderboard
 from save import (load_data, save_data, reset_save, submit_score,
-                  get_player_name, save_player_name, get_best_score,
+                   get_player_name, save_player_name, get_best_score,
                   set_best_score, rename_player, get_music_choice,
                   set_music_choice)
 from shop import Shop
 from floating_text import FloatingText
 from index import Index
 from fight import run_fight
-from Enemy import Enemy, Bullet
+from Enemy import Enemy, Bullet, Puff
 from grenade import Grenades
 from events import EventManager
 from dimension import run_dimension
@@ -29,7 +43,9 @@ from upgrades import (load_upgrades, save_upgrades, clear_upgrades, can_upgrade,
 from abilities import Abilities, ability_for_keypress
 from pickup import Field, FIELD_SIZE
 from weapons import (load_state, clear_state, damage_mult, cooldown_mult,
-                     weapon_name, run_weapon_screen)
+                     weapon_name)
+from equipment import run_equipment_screen
+from shrekboger import run_shrekboger
 
 
 CODES = {
@@ -59,6 +75,11 @@ RUSH_RATE = SCORE_PER_ENEMY / 120.0
 
 GUN_HOLD = 22
 GUN_LENGTH = 38
+FADE_FRAMES = 20
+FADE_DELAY = 12
+KILL_SHAKE_FRAMES = 9
+GOOBER_SHAKE = 5
+BOSS_SHAKE = 11
 
 MAX_BULLETS = 400
 
@@ -73,6 +94,7 @@ WORLD_MULTIPLIER = {"end": 4}
 
 # Chain pickups inside the window to climb the ladder. Highest tier first.
 COMBO_WINDOW = 120
+BASE_ODDS = {"gold": 0.1, "rainbow": 0.2, "legendary": 0.01}
 COMBO_TIERS = ((35, 8), (20, 5), (10, 3), (5, 2))
 
 # Every shop row whose cost and level live in upgrades.py. A new row needs an
@@ -100,7 +122,13 @@ moon_unlocked = False
 end_unlocked = False
 rebirths = load_rebirths()
 upgrades = load_upgrades()
+store = superstore.load_store()
+story_state = story.load_state()
+shrek_served = False
 weapon_state = load_state()
+gear_state = gear.load_state()
+swing = gear.Swing()
+block = gear.Block()
 max_health = max_hearts(upgrades)
 auto_shoot_on = True
 auto_angle = 0.0
@@ -153,7 +181,23 @@ def get_bg(world):
 
 
 def bean_multiplier():
-    return WORLD_MULTIPLIER.get(current_world, 1) * rebirth_bonus(rebirths)
+    return (WORLD_MULTIPLIER.get(current_world, 1) * rebirth_bonus(rebirths)
+            * superstore.value_bonus(store))
+
+
+def apply_luck():
+    luck = superstore.luck_bonus(store)
+    bean.gold_chance = BASE_ODDS["gold"] * luck
+    bean.rainbow_chance = BASE_ODDS["rainbow"] * luck
+    bean.legendary_chance = BASE_ODDS["legendary"] * luck
+
+
+def combo_span():
+    return COMBO_WINDOW + superstore.combo_bonus(store)
+
+
+def store_is_open():
+    return superstore.unlocked(max(peak_score, bean.score))
 
 
 def field_size():
@@ -203,10 +247,13 @@ def wipe_progress():
     global speed_level, auto_collect_owned, trap_reduction, trap_chance
     global used_codes, current_world, water_unlocked, fire_unlocked, moon_unlocked
     global end_unlocked, collected_beans, BG, peak_score, confetti_scores
-    global upgrades, max_health, weapon_state
+    global upgrades, max_health, weapon_state, gear_state, store
 
     upgrades = clear_upgrades()
     weapon_state = clear_state()
+    gear_state = gear.clear_state()
+    store = superstore.clear_store()
+    apply_luck()
     max_health = max_hearts(upgrades)
     grenades.max_count = max_grenades(upgrades)
 
@@ -238,11 +285,14 @@ def wipe_progress():
 
 
 def do_reset():
-    global rebirths
+    global rebirths, story_state
 
     reset_save()
     clear_rebirths()
     rebirths = 0
+    # RESET means all of it -- endings, Shrekboger and the intro flag go too,
+    # so the story starts over on the next launch.
+    story_state = story.clear_state()
     wipe_progress()
 
     # reset_save() cleared the name, so ask who's playing now. Defined further
@@ -290,6 +340,11 @@ def do_rebirth():
 
     rebirths = add_rebirth()
     wipe_progress()
+
+    # The fifth rebirth is the last one. Taking it drops you straight onto
+    # Shrekboger -- defined further down, but both are module level.
+    if shrekboger_due():
+        enter_shrekboger()
 
 
 def draw_center_text(text, font, color, rect):
@@ -494,6 +549,7 @@ def worlds_screen():
                     return
 
         pygame.display.flip()
+        clock.tick(60)
 
 
 def codes_screen():
@@ -561,10 +617,11 @@ def codes_screen():
                 elif event.key == pygame.K_BACKSPACE:
                     entered_text = entered_text[:-1]
 
-                else:
+                elif event.unicode.isprintable() and len(entered_text) < 12:
                     entered_text += event.unicode
 
         pygame.display.flip()
+        clock.tick(60)
 
 
 def music_screen():
@@ -579,13 +636,16 @@ def music_screen():
 
     back = pygame.Rect(40, 620, 160, 50)
 
+    # Read once -- nothing but this screen can change it, and it was parsing
+    # savegame.json sixty times a second.
+    current = get_music_choice()
+
     while True:
         screen.fill((80, 120, 90))
 
         title = font.render("MUSIC", False, (255, 255, 255))
         screen.blit(title, (screen_width // 2 - title.get_width() // 2, 80))
 
-        current = get_music_choice()
         mouse = pygame.mouse.get_pos()
 
         for rect, label, filename in rows:
@@ -630,6 +690,130 @@ def music_screen():
                         click_sound.play()
                         set_music_choice(filename)
                         apply_music(filename)
+                        current = filename
+
+        pygame.display.flip()
+        clock.tick(60)
+
+
+def superstore_screen():
+    global store
+
+    title_font = pygame.font.SysFont("slkscr", 48)
+    row_font = pygame.font.SysFont("slkscr", 26)
+    desc_font = pygame.font.SysFont("slkscr", 18)
+    chip_font = pygame.font.SysFont("slkscr", 20)
+
+    hover = polish.Hover()
+    panel = pygame.Rect(screen_width // 2 - 520, 120, 1040, 460)
+    back = pygame.Rect(screen_width // 2 - 110, 600, 220, 54)
+    rows_top, row_h, row_gap = 232, 76, 8
+
+    def row_rect(index):
+        return pygame.Rect(panel.x + 24, rows_top + index * (row_h + row_gap),
+                           panel.width - 48, row_h)
+
+    while True:
+        screen.fill((24, 18, 30))
+
+        polish.drop(screen, panel, (12, 8, 18), 7, 14)
+        polish.plate(screen, panel, (38, 28, 50), (214, 170, 96), radius=14, sheen=False)
+
+        title = title_font.render("SUPER STORE", False, (255, 216, 120))
+        screen.blit(title, (screen_width // 2 - title.get_width() // 2, panel.y + 18))
+
+        held = row_font.render(f"{bean.score} BEANS", False, (190, 255, 190))
+        screen.blit(held, (panel.right - 28 - held.get_width(), panel.y + 30))
+
+        owned = chip_font.render(
+            f"PERKS {superstore.owned_count(store)} / {superstore.total_levels()}",
+            False, (206, 186, 226))
+        screen.blit(owned, (panel.x + 28, panel.y + 86))
+
+        mouse = pygame.mouse.get_pos()
+        buttons = []
+
+        for index, perk in enumerate(superstore.PERKS):
+            rect = row_rect(index)
+            level = store[perk["key"]]
+            cap = superstore.CAPS[perk["key"]]
+            maxed = not superstore.can_buy(store, perk["key"])
+            cost = superstore.price(store, perk["key"])
+            afford = bean.score >= cost and not maxed
+
+            amount = hover.update(perk["key"], afford and rect.collidepoint(mouse))
+            body = (34, 26, 44) if not afford else polish.mix((44, 34, 58), (66, 52, 84), amount)
+
+            pygame.draw.rect(screen, body, rect, border_radius=8)
+            pygame.draw.rect(screen, polish.mix((88, 70, 110), (214, 170, 96), amount),
+                             rect, 2, border_radius=8)
+            pygame.draw.rect(screen, (214, 170, 96) if afford else (92, 78, 112),
+                             (rect.x + 3, rect.y + 10, 5, rect.height - 20))
+
+            name = row_font.render(perk["name"], False,
+                                   (255, 255, 255) if afford or maxed else (158, 146, 174))
+            screen.blit(name, (rect.x + 22, rect.y + 8))
+
+            desc = desc_font.render(perk["desc"], False, (178, 164, 198))
+            screen.blit(desc, (rect.x + 22, rect.bottom - 8 - desc.get_height()))
+
+            chip = chip_font.render("MAX" if maxed else f"{level}/{cap}", False,
+                                    (140, 235, 160) if maxed else (214, 204, 228))
+            screen.blit(chip, (rect.right - 320 - chip.get_width(),
+                               rect.centery - chip.get_height() // 2))
+
+            btn = pygame.Rect(rect.right - 290, rect.y + 13, 270, rect.height - 26)
+            label = "MAXED" if maxed else f"BUY  {cost}"
+
+            if maxed:
+                fill, edge = (46, 40, 56), (104, 94, 120)
+            elif afford:
+                fill = polish.mix((126, 92, 40), (190, 142, 62), amount)
+                edge = (246, 206, 130)
+            else:
+                fill, edge = (58, 38, 40), (128, 92, 94)
+
+            pygame.draw.rect(screen, fill, btn, border_radius=6)
+            pygame.draw.rect(screen, edge, btn, 2, border_radius=6)
+
+            text = chip_font.render(label, False, (255, 255, 255) if afford else (182, 170, 176))
+            screen.blit(text, (btn.centerx - text.get_width() // 2,
+                               btn.centery - text.get_height() // 2))
+
+            if not maxed:
+                buttons.append((btn, perk["key"], cost))
+
+        hot = back.collidepoint(mouse)
+        polish.plate(screen, back, (52, 40, 66) if hot else (40, 30, 52),
+                     (214, 170, 96), radius=10)
+        label = row_font.render("BACK", False, (240, 232, 248))
+        screen.blit(label, (back.centerx - label.get_width() // 2,
+                            back.centery - label.get_height() // 2))
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                return
+
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                if back.collidepoint(event.pos):
+                    click_sound.play()
+                    return
+
+                for btn, key, cost in buttons:
+                    if btn.collidepoint(event.pos) and bean.score >= cost:
+                        click_sound.play()
+                        bean.score -= cost
+                        store[key] += 1
+                        superstore.save_store(store)
+                        apply_luck()
+                        floating_texts.append(
+                            FloatingText(player.rect.centerx, player.rect.top,
+                                         f"{superstore.perk_by_key(key)['name']} UP!",
+                                         (255, 216, 120)))
 
         pygame.display.flip()
         clock.tick(60)
@@ -851,6 +1035,10 @@ def grenades_origin():
     return hearts_origin() - 10 - HUD_MARGIN - grenades.width()
 
 
+def draw_player_shadow():
+    polish.cast(screen, player.rect, width_share=0.30, height=15, alpha=78, sink=11)
+
+
 def draw_hearts():
     origin = hearts_origin()
 
@@ -895,19 +1083,20 @@ def draw_gun():
 
 def draw_barrel(angle):
     px, py = player.rect.center
-    dx, dy = math.cos(angle), math.sin(angle)
+    hold = GUN_HOLD + GUN_LENGTH // 2
 
-    grip = (px + dx * GUN_HOLD, py + dy * GUN_HOLD)
-    tip = (px + dx * (GUN_HOLD + GUN_LENGTH), py + dy * (GUN_HOLD + GUN_LENGTH))
-
-    pygame.draw.line(screen, (40, 40, 50), grip, tip, 9)
-    pygame.draw.line(screen, (125, 130, 145), grip, tip, 4)
-    pygame.draw.circle(screen, (55, 55, 65), (int(grip[0]), int(grip[1])), 7)
-    pygame.draw.circle(screen, (235, 190, 90), (int(tip[0]), int(tip[1])), 4)
+    art = gear.turned_sprite(weapons.ART_FOLDER, weapons.equipped(weapon_state)["art"],
+                             gear.WORLD_SCALE, -math.degrees(angle))
+    spot = (int(px + math.cos(angle) * hold), int(py + math.sin(angle) * hold))
+    screen.blit(art, art.get_rect(center=spot))
 
 
 def shot_cooldown():
     return max(1, int(fire_cooldown(upgrades) * cooldown_mult(weapon_state)))
+
+
+def shot_kind():
+    return weapons.equipped(weapon_state)["shot"]
 
 
 def shot_damage():
@@ -924,11 +1113,78 @@ def fight_loadout():
         "hearts": max_health,
         "damage": shot_damage(),
         "cooldown": shot_cooldown(),
+        "base_damage": bullet_damage(upgrades),
+        "base_cooldown": fire_cooldown(upgrades),
         "guns": gun_count(upgrades),
         "auto": auto_firing(),
         "weapon": weapon_name(weapon_state),
+        "shot": shot_kind(),
         "abilities": abilities if abilities_owned(upgrades) else None,
+        "weapon_state": weapon_state,
+        "gear_state": gear_state,
     }
+
+
+def shrek_kit():
+    """What Shrekboger needs to run your character. Mirrors fight_loadout()."""
+    return {
+        "player": player,
+        "player_sprite": player_sprite,
+        "bean": bean,
+        "grenades": grenades,
+        "abilities": abilities,
+        "swing": swing,
+        "block": block,
+        "weapon_state": weapon_state,
+        "gear_state": gear_state,
+        "trap_imgs": trap_imgs,
+        "multiplier": bean_multiplier,
+        "max_health": max_health,
+        "base_damage": bullet_damage(upgrades),
+        "base_cooldown": fire_cooldown(upgrades),
+        "guns": gun_count(upgrades),
+        "auto": auto_firing(),
+        "magnet": magnet_speed(upgrades) if auto_collect_owned else 0,
+        "abilities_owned": abilities_owned(upgrades),
+    }
+
+
+def save_now():
+    save_data(bean, speed_level, auto_collect_owned, trap_reduction, trap_chance,
+              used_codes, current_world, water_unlocked, fire_unlocked, collected_beans,
+              moon_unlocked, end_unlocked)
+
+
+def shrekboger_due():
+    """Max rebirth means the planet takes you -- no button, no choice. Once per
+    launch, though: the upgrade shop only exists in the overworld, so dragging
+    you in on every START would lock you out of your own kit forever."""
+    return (not shrek_served and maxed_out(rebirths)
+            and story.discovered_count(story_state) < endings.TOTAL)
+
+
+def enter_shrekboger():
+    global shrek_served
+
+    shrek_served = True
+    story.unlock(story_state)
+
+    if not story_state["arrival_seen"]:
+        cutscene.play(screen, "arrival")
+        story.mark_seen(story_state, "arrival_seen")
+
+    pygame.event.clear()
+    ending, kills, earned = run_shrekboger(screen, shrek_kit(), story_state)
+    pygame.event.clear()
+
+    if ending:
+        endings.show_ending(screen, story_state, ending, kills)
+        endings.collection_screen(screen, story_state)
+        # One ending per run, so the counter starts over for the next trip.
+        story.clear_run(story_state)
+
+    save_now()
+    pygame.event.clear()
 
 
 def use_ability(key):
@@ -949,10 +1205,21 @@ def use_ability(key):
 
 
 def reward_kill(dead):
+    global kill_shake, kill_power
+
+    # take_hit() already started this for shot and swung kills, but SUPER KILL
+    # hands over a foe that is still on its feet -- without this it skipped
+    # straight from walking to gone.
+    dead.begin_death()
+    corpses.append(dead)
+    kill_shake = KILL_SHAKE_FRAMES
+    kill_power = BOSS_SHAKE if getattr(dead, "reward_beans", 0) else GOOBER_SHAKE
+
     floating_texts.append(
         FloatingText(dead.rect.centerx, dead.rect.top, "ENEMY DOWN!"))
 
-    bounty = getattr(dead, "reward_beans", 0) * bean_multiplier()
+    bounty = int(getattr(dead, "reward_beans", 0) * bean_multiplier()
+                 * superstore.bounty_bonus(store))
 
     if bounty:
         bean.score += bounty
@@ -968,23 +1235,64 @@ def reward_kill(dead):
             FloatingText(dead.rect.centerx, dead.rect.top - 40, "+1 GRENADE!"))
 
 
+PICKUP_COLORS = {
+    "normal": (255, 255, 255),
+    "gold": (255, 221, 110),
+    "rainbow": (255, 168, 228),
+    "legendary": (170, 240, 255),
+    "trap": (255, 128, 120),
+    "crate": (190, 235, 160),
+    "heart": (255, 150, 165),
+    "full": (205, 205, 205),
+}
+
+
+def shout(pickup, text, kind, big=False):
+    floating_texts.append(
+        FloatingText(pickup.rect.centerx, pickup.rect.top, text,
+                     PICKUP_COLORS.get(kind, (255, 255, 255)), 48 if big else 40))
+
+
+def report_break(name):
+    if name:
+        floating_texts.append(
+            FloatingText(player.rect.centerx, player.rect.top, f"{name} BROKE!"))
+
+
+def auto_target():
+    alive = [foe for foe in enemies if foe.alive()]
+
+    if not alive:
+        return None
+
+    px, py = player.rect.center
+    nearest = min(alive, key=lambda foe: math.hypot(foe.rect.centerx - px,
+                                                    foe.rect.centery - py))
+
+    return math.atan2(nearest.rect.centery - py, nearest.rect.centerx - px)
+
+
 def fire_bullets():
-    if auto_firing():
-        base = auto_angle
-    else:
-        base = aim_angle()
+    base = auto_target() if auto_firing() else aim_angle()
 
     if base is None:
         return
 
     px, py = player.rect.centerx, player.rect.centery
+    fired = False
 
-    for angle in spread_angles(base, gun_count(upgrades), auto_firing()):
+    for angle in spread_angles(base, gun_count(upgrades)):
         if len(bullets) >= MAX_BULLETS:
-            return
+            break
 
         target = (px + math.cos(angle) * 400, py + math.sin(angle) * 400)
-        bullets.append(Bullet(px, py, int(target[0]), int(target[1])))
+        bullets.append(Bullet(px, py, int(target[0]), int(target[1]), kind=shot_kind()))
+        fired = True
+
+    if not fired:
+        return
+
+    report_break(weapons.register_shot(weapon_state))
 
 
 def auto_button_hit(pos):
@@ -1038,6 +1346,7 @@ def spawn_enemy(kind=Enemy):
 
 def draw_first_frame():
     screen.blit(BG, (0, 0))
+    draw_player_shadow()
     player_sprite.draw(screen)
     draw_gun()
     field.draw()
@@ -1047,41 +1356,34 @@ def draw_first_frame():
     draw_auto_button()
 
 
-def fade_in(step=24):
+def run_fade(brighten):
     snapshot = screen.copy()
 
     overlay = pygame.Surface((screen_width, screen_height))
     overlay.fill((0, 0, 0))
 
-    for alpha in range(255, -1, -step):
-        overlay.set_alpha(alpha)
+    for frame in range(FADE_FRAMES + 1):
+        eased = polish.ease_in_out(frame / FADE_FRAMES)
+        overlay.set_alpha(int(255 * (1 - eased if brighten else eased)))
 
         screen.blit(snapshot, (0, 0))
         screen.blit(overlay, (0, 0))
 
         pygame.display.flip()
-        pygame.time.delay(10)
+        pygame.time.delay(FADE_DELAY)
 
 
-def fade_out(step=24):
-    snapshot = screen.copy()
+def fade_in():
+    run_fade(True)
 
-    overlay = pygame.Surface((screen_width, screen_height))
-    overlay.fill((0, 0, 0))
 
-    for alpha in range(0, 256, step):
-        overlay.set_alpha(alpha)
-
-        screen.blit(snapshot, (0, 0))
-        screen.blit(overlay, (0, 0))
-
-        pygame.display.flip()
-        pygame.time.delay(10)
+def fade_out():
+    run_fade(False)
 
 
 def handle_menu_choice(choice):
     """Dispatch a menu button. Shared by the pre-game menu and the m key."""
-    global weapon_state
+    global weapon_state, gear_state
 
     if choice == "reset":
         do_reset()
@@ -1114,9 +1416,17 @@ def handle_menu_choice(choice):
                   moon_unlocked, end_unlocked)
         pygame.event.clear()
 
+    elif choice == "superstore":
+        pygame.event.clear()
+        superstore_screen()
+        save_data(bean, speed_level, auto_collect_owned, trap_reduction, trap_chance,
+                  used_codes, current_world, water_unlocked, fire_unlocked, collected_beans,
+                  moon_unlocked, end_unlocked)
+        pygame.event.clear()
+
     elif choice == "guns":
         pygame.event.clear()
-        weapon_state = run_weapon_screen(screen, bean, weapon_state)
+        weapon_state, gear_state = run_equipment_screen(screen, bean, weapon_state, gear_state)
         save_data(bean, speed_level, auto_collect_owned, trap_reduction, trap_chance,
                   used_codes, current_world, water_unlocked, fire_unlocked, collected_beans,
                   moon_unlocked, end_unlocked)
@@ -1141,8 +1451,8 @@ def handle_menu_choice(choice):
 
 
 def clear_combat():
-    global player_health, hurt_timer, enemy_progress, enemies, bullets
-    global shoot_timer, enemies_spawned, combo, combo_timer
+    global player_health, hurt_timer, enemy_progress, enemies, corpses, bullets, puffs
+    global shoot_timer, enemies_spawned, combo, combo_timer, kill_shake
 
     player_health = max_health
     hurt_timer = 0
@@ -1150,9 +1460,14 @@ def clear_combat():
     enemies_spawned = 0
     enemy_progress = 0
     enemies = []
+    corpses = []
     bullets = []
+    puffs = []
+    kill_shake = 0
     combo = 0
     combo_timer = 0
+    swing.reset()
+    block.reset()
     grenades.reset()
     abilities.reset()
     events.clear()
@@ -1198,6 +1513,15 @@ def enter_dimension():
     fade_in()
 
 
+def resume_play():
+    """Back to the overworld -- unless Shrekboger still wants you."""
+    if shrekboger_due():
+        enter_shrekboger()
+
+    draw_first_frame()
+    fade_in()
+
+
 def game_over():
     submit_current_run()
     fade_out()
@@ -1208,11 +1532,16 @@ def game_over():
     pygame.event.clear()
     handle_menu_choice(choice)
 
-    draw_first_frame()
-    fade_in()
+    resume_play()
 
 
 menu = Menu(screen, TITLE)
+
+# The story only opens once. RESET SAVE clears the flag, so it plays again on
+# the next launch after a reset.
+if not story_state["intro_seen"]:
+    cutscene.play(screen, "intro")
+    story.mark_seen(story_state, "intro_seen")
 
 # Ask for a name once, on first ever launch.
 if not get_player_name():
@@ -1224,6 +1553,12 @@ while True:
     choice = menu.run()
 
     if choice == "start":
+        # Relaunching is not a way out of Shrekboger -- START puts you back on
+        # it for as long as endings are missing.
+        if shrekboger_due():
+            enter_shrekboger()
+            continue
+
         break
 
     handle_menu_choice(choice)
@@ -1251,6 +1586,7 @@ confetti_x, confetti_y = 0, 0
 # Peak score is what the leaderboard ranks on. bean.score is spendable
 # (shop + world unlocks), so the current value is not a measure of skill.
 peak_score = max(bean.score, get_best_score())
+apply_luck()
 
 player_health = max_health
 hurt_timer = 0
@@ -1260,7 +1596,11 @@ shoot_timer = 0
 enemy_progress = 0
 enemies_spawned = 0
 enemies = []
+corpses = []
 bullets = []
+puffs = []
+kill_shake = 0
+kill_power = GOOBER_SHAKE
 
 draw_first_frame()
 fade_in()
@@ -1322,8 +1662,7 @@ while running:
                 handle_menu_choice(choice)
 
                 if choice == "start":
-                    draw_first_frame()
-                    fade_in()
+                    resume_play()
 
         if (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
                 and not shop_open and auto_shoot_owned(upgrades)
@@ -1416,27 +1755,23 @@ while running:
                 bean.score -= 1
                 combo = 0
                 combo_timer = 0
-                floating_texts.append(
-                    FloatingText(pickup.rect.centerx, pickup.rect.top, "-1 TRAP!"))
+                shout(pickup, "-1 TRAP!", "trap")
 
             elif pickup.kind == "crate":
                 if grenades.is_full():
-                    floating_texts.append(
-                        FloatingText(pickup.rect.centerx, pickup.rect.top, "GRENADES FULL!"))
+                    shout(pickup, "GRENADES FULL!", "full")
                 else:
                     grenades.add()
-                    floating_texts.append(
-                        FloatingText(pickup.rect.centerx, pickup.rect.top, "+1 GRENADE!"))
+                    shout(pickup, "+1 GRENADE!", "crate")
 
             elif pickup.kind == "heart":
                 player_health = min(player_health + 1, max_health)
-                floating_texts.append(
-                    FloatingText(pickup.rect.centerx, pickup.rect.top, "+1 HEART!"))
+                shout(pickup, "+1 HEART!", "heart")
 
             else:
                 collected_beans[pickup.kind] = True
                 combo += 1
-                combo_timer = COMBO_WINDOW
+                combo_timer = combo_span()
 
                 streak = combo_mult(combo)
                 gain = pickup.value * bean_multiplier() * events.bean_bonus() * streak
@@ -1444,8 +1779,8 @@ while running:
                 enemy_progress += gain
 
                 tag = f" x{streak}" if streak > 1 else ""
-                floating_texts.append(
-                    FloatingText(pickup.rect.centerx, pickup.rect.top, f"+{gain}{tag}!"))
+                shout(pickup, f"+{gain}{tag}!", pickup.kind,
+                      big=streak > 1 or pickup.kind == "legendary")
 
         if taken:
             save_data(bean, speed_level, auto_collect_owned, trap_reduction, trap_chance,
@@ -1470,17 +1805,55 @@ while running:
             if not abilities.is_active("freeze"):
                 foe.chase(player.rect)
 
+        for body in corpses:
+            body.tick_death()
+
+        corpses = [body for body in corpses if not body.death_done()]
+
+        for spark in puffs:
+            spark.tick()
+
+        puffs = [spark for spark in puffs if not spark.done()]
+
+        swing.tick()
+        block.tick(pygame.mouse.get_pressed()[2], player.facing_angle())
+
+        melee_gear = gear.equipped(gear_state, "melee")
+        shield_gear = gear.equipped(gear_state, "shield")
+        struck = swing.strike(player.rect, enemies, melee_gear)
+
+        if struck:
+            report_break(gear.register_use(gear_state, "melee"))
+
+            for foe in struck:
+                for _ in range(melee_gear["damage"]):
+                    foe.take_hit()
+
+            for foe in struck:
+                if not foe.alive() and foe in enemies:
+                    reward_kill(foe)
+                    enemies.remove(foe)
+
         if hurt_timer > 0:
             hurt_timer -= 1
 
         elif not abilities.is_active("shield"):
             for foe in enemies:
-                if player.rect.colliderect(foe.rect):
+                if not player.rect.colliderect(foe.rect):
+                    continue
+
+                if block.up and block.covers(player.rect, foe.rect, shield_gear):
+                    block.absorb(shield_gear)
+                    floating_texts.append(
+                        FloatingText(player.rect.centerx, player.rect.top, "BLOCKED!"))
+                    report_break(gear.register_use(gear_state, "shield"))
+                else:
                     player_health -= 1
                     hurt_timer = HURT_COOLDOWN
                     floating_texts.append(
                         FloatingText(player.rect.centerx, player.rect.top, "-1 HEART!"))
-                    break
+
+                break
 
         if shoot_timer > 0:
             shoot_timer -= 1
@@ -1509,6 +1882,7 @@ while running:
 
                 if bullet in bullets:
                     bullets.remove(bullet)
+                    puffs.append(Puff(bullet))
 
                 if foe.shield and foe.shield.blocks(bullet.rect, foe.rect):
                     floating_texts.append(
@@ -1578,8 +1952,15 @@ while running:
         if milestone_timer <= 0:
             confetti_active = False
 
+    draw_player_shadow()
+    block.draw_under(screen, player.rect, gear_state)
     player_sprite.draw(screen)
     draw_gun()
+    swing.draw(screen, player.rect, gear_state)
+    block.draw_over(screen, player.rect, gear_state)
+
+    for body in corpses:
+        body.draw(screen)
 
     for foe in enemies:
         foe.draw(screen)
@@ -1589,6 +1970,9 @@ while running:
 
     for bullet in bullets:
         bullet.draw(screen)
+
+    for spark in puffs:
+        spark.draw(screen)
 
     field.draw()
 
@@ -1605,8 +1989,14 @@ while running:
         hud_line += 22
 
     gun_text = hint_font.render(
-        f"GUN: {weapon_name(weapon_state)}  x{gun_count(upgrades)}", False, (205, 220, 245))
+        f"GUN: {weapons.hud_label(weapon_state)}  x{gun_count(upgrades)}", False, (205, 220, 245))
     screen.blit(gun_text, (14, hud_line))
+    hud_line += 22
+
+    kit_text = hint_font.render(
+        f"MELEE: {gear.hud_label(gear_state, 'melee')}   "
+        f"SHIELD: {gear.hud_label(gear_state, 'shield')}", False, (228, 206, 168))
+    screen.blit(kit_text, (14, hud_line))
     hud_line += 22
 
     if combo > 1:
@@ -1616,7 +2006,7 @@ while running:
         combo_text = hint_font.render(f"COMBO {combo}   {streak}X", False, shade)
         screen.blit(combo_text, (14, hud_line))
 
-        bar_w = int(140 * combo_timer / COMBO_WINDOW)
+        bar_w = int(140 * combo_timer / combo_span())
         pygame.draw.rect(screen, (50, 50, 55), (14, hud_line + 22, 140, 6), border_radius=3)
         pygame.draw.rect(screen, shade, (14, hud_line + 22, bar_w, 6), border_radius=3)
 
@@ -1648,6 +2038,9 @@ while running:
     hint_surf = hint_font.render("g = MINIGAME", False, (220, 220, 220))
     screen.blit(hint_surf, (screen_width - hint_surf.get_width() - 12, screen_height - 110))
 
+    hint_surf = hint_font.render("RIGHT CLICK = BLOCK", False, (220, 220, 220))
+    screen.blit(hint_surf, (screen_width - hint_surf.get_width() - 12, screen_height - 130))
+
     if shop_open:
         shop_buttons = shop.draw(bean, speed_level, auto_collect_owned, trap_reduction,
                                  upgrades)
@@ -1655,6 +2048,12 @@ while running:
     fps = clock.get_fps()
     fps_text = fps_font.render(f"FPS: {int(fps)}", False, (255, 255, 255))
     screen.blit(fps_text, (17, 675))
+
+    if kill_shake > 0:
+        kill_shake -= 1
+        jolt = kill_shake / KILL_SHAKE_FRAMES
+        screen.scroll(int(random.uniform(-1, 1) * kill_power * jolt),
+                      int(random.uniform(-1, 1) * kill_power * jolt))
 
     pygame.display.flip()
     clock.tick(60)

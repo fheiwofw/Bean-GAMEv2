@@ -20,6 +20,14 @@ class Leaderboard:
         self.best = get_best_score()
         self.name = get_player_name()
 
+    def fit_name(self, name, room):
+        trimmed = name
+
+        while trimmed and self.font.size(trimmed)[0] > room:
+            trimmed = trimmed[:-1]
+
+        return trimmed
+
     def draw(self, x, y):
         panel = pygame.Rect(x, y, 310, 345)
         top_bar = pygame.Rect(panel.x, panel.y, panel.width, 40)
@@ -63,14 +71,15 @@ class Leaderboard:
                 rank_surf = self.font.render(f"{i + 1}.", False, color)
                 self.screen.blit(rank_surf, (panel.x + 14, row_y))
 
-                name_surf = self.font.render(entry["name"], False, color)
-                self.screen.blit(name_surf, (panel.x + 52, row_y))
-
                 score_surf = self.font.render(str(entry["score"]), False, color)
                 self.screen.blit(
                     score_surf,
                     (panel.right - score_surf.get_width() - 14, row_y)
                 )
+
+                room = panel.width - 52 - score_surf.get_width() - 28
+                name_surf = self.font.render(self.fit_name(entry["name"], room), False, color)
+                self.screen.blit(name_surf, (panel.x + 52, row_y))
 
                 row_y += 34
 

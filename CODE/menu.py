@@ -1,9 +1,13 @@
 import pygame
+import polish
+import story
+import superstore
 from settings import *
 import sys
 from leaderboard import Leaderboard
 from save import *
 from index import Index
+from rebirth import load_rebirths, MAX_REBIRTHS
 
 class Menu:
     def __init__(self, screen, TITLE):
@@ -17,12 +21,16 @@ class Menu:
 
         self.leaderboard = Leaderboard(screen)
         self.index = Index(screen)
+        self.hover = polish.Hover()
 
         self.menu_color = (110, 150, 104)
 
         self.title_font = pygame.font.SysFont("slkscr", 70)
         self.button_font = pygame.font.SysFont("slkscr", 40)
         self.small_font = pygame.font.SysFont("slkscr", 22)
+        # draw_reset_confirm() runs every frame the popup is up and used to
+        # build this font each time.
+        self.confirm_font = pygame.font.SysFont("slkscr", 24)
 
         left_column = self.width // 2 - 220
         right_column = self.width // 2 + 20
@@ -43,10 +51,27 @@ class Menu:
         self.reset_button = pygame.Rect(20, self.height - 60, 180, 40)
         self.name_button = pygame.Rect(215, self.height - 60, 200, 40)
         self.rebirth_button = pygame.Rect(430, self.height - 60, 180, 40)
+        self.store_button = pygame.Rect(625, self.height - 60, 230, 40)
         self.codes_button = pygame.Rect(self.width - 200, self.height - 60, 180, 40)
 
         self.show_about = False
         self.show_reset_confirm = False
+
+        # Read once per run(), not per frame. The loop used to re-parse
+        # savegame.json four times a frame with no framerate cap.
+        self.clock = pygame.time.Clock()
+        self.best = 0
+        self.rebirths = 0
+        self.endings_found = 0
+
+
+    def refresh(self):
+        self.leaderboard.update()
+        self.best = get_best_score()
+        self.rebirths = load_rebirths()
+
+        state = story.load_state()
+        self.endings_found = story.discovered_count(state)
 
 
     def draw_widget(self):
@@ -58,35 +83,26 @@ class Menu:
 
         color = (40, 40, 40)
 
-        if rect.collidepoint(mouse):
-            color = (25, 25, 25)
+        amount = self.hover.update(("big", rect.x, rect.y), rect.collidepoint(mouse))
+        box = polish.lift(rect, amount)
 
-        pygame.draw.rect(
-            self.screen,
-            color,
-            rect,
-            border_radius=12
-        )
-
-        pygame.draw.rect(
-            self.screen,
-            (255,255,255),
-            rect,
-            2,
-            border_radius=12
-        )
+        polish.drop(self.screen, box, (18, 24, 18), 6 - int(3 * amount), 12)
+        polish.plate(self.screen, box,
+                     polish.mix((34, 38, 33), (62, 84, 58), amount),
+                     polish.mix((214, 222, 210), (255, 255, 255), amount),
+                     radius=12)
 
         text_surf = self.button_font.render(
             text,
             False,
-            (255,255,255)
+            polish.mix((228, 234, 226), (255, 255, 255), amount)
         )
 
         self.screen.blit(
             text_surf,
             (
-                rect.centerx - text_surf.get_width() // 2,
-                rect.centery - text_surf.get_height() // 2
+                box.centerx - text_surf.get_width() // 2,
+                box.centery - text_surf.get_height() // 2
             )
         )
 
@@ -95,14 +111,13 @@ class Menu:
 
         mouse = pygame.mouse.get_pos()
 
-        color = hover if rect.collidepoint(mouse) else base
+        amount = self.hover.update(("small", rect.x, rect.y), rect.collidepoint(mouse))
+        box = polish.lift(rect, amount, rise=3, grow=5)
 
-        pygame.draw.rect(
-            self.screen,
-            color,
-            rect,
-            border_radius=8
-        )
+        polish.drop(self.screen, box, (18, 24, 18), 4 - int(2 * amount), 8)
+        polish.plate(self.screen, box, polish.mix(base, hover, amount),
+                     polish.mix(tuple(min(c + 40, 255) for c in hover), (255, 255, 255), amount),
+                     radius=8, width=1)
 
         label = self.small_font.render(
             text,
@@ -113,8 +128,8 @@ class Menu:
         self.screen.blit(
             label,
             (
-                rect.centerx - label.get_width()//2,
-                rect.centery - label.get_height()//2
+                box.centerx - label.get_width()//2,
+                box.centery - label.get_height()//2
             )
         )
 
@@ -149,6 +164,31 @@ class Menu:
             (105, 55, 140),
             (135, 75, 175),
             (235, 215, 250)
+        )
+
+
+    def store_unlocked(self):
+        return superstore.unlocked(self.best)
+
+
+    def draw_store_button(self):
+
+        if self.store_unlocked():
+            self.draw_small_button(
+                self.store_button,
+                "SUPER STORE",
+                (142, 104, 44),
+                (182, 138, 62),
+                (255, 232, 170)
+            )
+            return
+
+        self.draw_small_button(
+            self.store_button,
+            f"LOCKED {superstore.UNLOCK_AT}",
+            (52, 46, 58),
+            (58, 52, 64),
+            (142, 134, 152)
         )
 
 
@@ -270,11 +310,7 @@ class Menu:
         )
 
 
-        font = pygame.font.SysFont(
-            "slkscr",
-            24
-        )
-
+        font = self.confirm_font
 
         text = font.render(
             "Reset ALL save data?",
@@ -355,9 +391,30 @@ class Menu:
 
 
 
+    def draw_status(self):
+        """Where you stand on the road to Shrekboger. Not a button -- there is
+        nothing to press, it just stops the state being invisible."""
+        total = len(story.ENDING_KEYS)
+
+        if self.endings_found >= total:
+            lines = [(f"ALL {total} ENDINGS FOUND", (255, 216, 120))]
+        elif self.rebirths >= MAX_REBIRTHS:
+            lines = [("SHREKBOGER IS WAITING", (120, 255, 150)),
+                     ("PRESS START", (120, 255, 150))]
+        else:
+            lines = [(f"REBIRTH {self.rebirths} / {MAX_REBIRTHS}", (176, 198, 170))]
+
+        if 0 < self.endings_found < total:
+            lines.append((f"ENDINGS {self.endings_found} / {total}", (235, 225, 150)))
+
+        for index, (text, color) in enumerate(lines):
+            surface = self.small_font.render(text, False, color)
+            self.screen.blit(surface, (self.width // 2 - surface.get_width() // 2,
+                                       208 + index * 26))
+
+
     def draw_leaderboard(self):
 
-        self.leaderboard.update()
         self.leaderboard.draw(50,235)
 
 
@@ -398,6 +455,8 @@ class Menu:
 
     def run(self, fade=False):
 
+        self.refresh()
+
         while True:
 
             self.screen.fill(self.menu_color)
@@ -408,6 +467,8 @@ class Menu:
 
             if not self.show_about and not self.show_reset_confirm:
 
+                self.draw_status()
+
                 self.draw_button(self.start_button, "START")
                 self.draw_button(self.world_button, "WORLDS")
                 self.draw_button(self.index_button, "INDEX")
@@ -417,11 +478,12 @@ class Menu:
                 self.draw_button(self.exit_button, "EXIT")
 
                 self.draw_button(self.minigames_button, "MINIGAMES")
-                self.draw_button(self.guns_button, "GUNS")
+                self.draw_button(self.guns_button, "EQUIPMENT")
 
                 self.draw_reset_button()
                 self.draw_name_button()
                 self.draw_rebirth_button()
+                self.draw_store_button()
                 self.draw_codes_button()
 
 
@@ -533,6 +595,11 @@ class Menu:
                             return "guns"
 
 
+                        elif (self.store_button.collidepoint(pos)
+                              and self.store_unlocked()):
+                            click_sound.play()
+                            return "superstore"
+
                         elif self.rebirth_button.collidepoint(pos):
 
                             click_sound.play()
@@ -555,3 +622,4 @@ class Menu:
             self.draw_leaderboard()
 
             pygame.display.flip()
+            self.clock.tick(60)

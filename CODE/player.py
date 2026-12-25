@@ -3,6 +3,9 @@ import math
 from settings import *
 
 
+PLAYER_TALL = 120
+
+
 class Player(pygame.sprite.Sprite):
     def __init__(self, x, y, screen_width, screen_height):
         super().__init__()
@@ -17,7 +20,7 @@ class Player(pygame.sprite.Sprite):
         self.dy = 0
 
         self.up = False
-        self.down = False
+        self.down = True
         self.left = False
         self.right = False
 
@@ -48,7 +51,21 @@ class Player(pygame.sprite.Sprite):
 
     def load_img(self, path):
         img = pygame.image.load(path).convert_alpha()
-        return pygame.transform.smoothscale(img, (125, 120))
+        wide = round(img.get_width() * PLAYER_TALL / img.get_height())
+
+        return pygame.transform.smoothscale(img, (wide, PLAYER_TALL))
+
+    def facing_angle(self):
+        if self.up:
+            return -math.pi / 2
+
+        if self.left:
+            return math.pi
+
+        if self.right:
+            return 0.0
+
+        return math.pi / 2
 
     def update(self):
         keys = pygame.key.get_pressed()

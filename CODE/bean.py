@@ -1,4 +1,6 @@
 import pygame
+import polish
+
 from settings import *
 
 
@@ -33,6 +35,9 @@ class Bean:
         self.FONT = pygame.font.SysFont("slkscr", 40)
         self.rect = self.img.get_rect(topleft=(x, y))
         self.text_pos = (10, 10)
+        self.shown = 0.0
+        self.pop = 0.0
+        self.last_score = 0
 
     def load_bean(self, path, size=(50, 50)):
         image = pygame.image.load(path).convert_alpha()
@@ -71,5 +76,23 @@ class Bean:
         self.screen.blit(self.img, self.rect.topleft)
 
     def draw_score(self):
-        text_surface = self.FONT.render(f"BEAN SCORE: {self.score}", False, (255, 255, 255))
-        self.screen.blit(text_surface, self.text_pos)
+        if self.score != self.last_score:
+            self.pop = 1.0
+            self.last_score = self.score
+
+        self.shown = polish.approach(self.shown, float(self.score), 0.2)
+        self.pop = polish.approach(self.pop, 0.0, 0.12)
+
+        label = self.FONT.render(f"BEAN SCORE: {int(round(self.shown))}", False,
+                                 polish.mix((255, 255, 255), (255, 236, 150), self.pop))
+
+        plate = pygame.Rect(self.text_pos[0] - 10, self.text_pos[1] - 6,
+                            label.get_width() + 24, label.get_height() + 12)
+
+        polish.drop(self.screen, plate, (16, 26, 16), 4, 9)
+        polish.plate(self.screen, plate, (32, 46, 31),
+                     polish.mix((126, 176, 120), (255, 226, 130), self.pop),
+                     radius=9, width=2)
+
+        lift = int(self.pop * 3)
+        self.screen.blit(label, (self.text_pos[0] + 2, self.text_pos[1] - lift))

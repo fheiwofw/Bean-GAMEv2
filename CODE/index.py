@@ -13,6 +13,9 @@ class Index:
         self.small_font = pygame.font.SysFont("slkscr", 25)
         self.tiny_font = pygame.font.SysFont("slkscr", 20)
 
+        # Without this the index loop spins the CPU flat out.
+        self.clock = pygame.time.Clock()
+
         self.mode = "worlds"
 
 
@@ -267,3 +270,4 @@ class Index:
 
 
             pygame.display.flip()
+            self.clock.tick(60)

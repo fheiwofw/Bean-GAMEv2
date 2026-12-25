@@ -39,7 +39,14 @@ class Abilities:
         self.cooldowns = {ability["key"]: 0 for ability in ABILITIES}
         self.timers = {ability["key"]: 0 for ability in ABILITIES}
         self.font = pygame.font.SysFont("slkscr", 18)
-        self.key_font = pygame.font.SysFont("slkscr", 22)
+
+        # The bar is drawn every frame in both the overworld and Shrekboger.
+        # Re-rendering six text surfaces a frame for strings that barely change
+        # is the same waste floating_text.py was rewritten to remove.
+        self.names = {ability["key"]: self.font.render(ability["name"], False,
+                                                       (255, 255, 255))
+                      for ability in ABILITIES}
+        self.labels = {}
 
     def reset(self):
         for key in self.cooldowns:
@@ -98,7 +105,7 @@ class Abilities:
             pygame.draw.rect(self.screen, (22, 22, 26), veil, border_radius=8)
             pygame.draw.rect(self.screen, (90, 90, 96), rect, 2, border_radius=8)
 
-        name = self.font.render(ability["name"], False, (255, 255, 255))
+        name = self.names[key]
         self.screen.blit(name, (rect.centerx - name.get_width() // 2, rect.y + 8))
 
         if active:
@@ -108,5 +115,13 @@ class Abilities:
         else:
             label = f"{self.cooldowns[key] // 60 + 1}s"
 
-        text = self.font.render(label, False, (235, 235, 240) if ready or active else (170, 170, 180))
+        text = self.label_art(label, ready or active)
         self.screen.blit(text, (rect.centerx - text.get_width() // 2, rect.y + 30))
+
+    def label_art(self, label, lit):
+        """Only a few dozen of these ever exist -- one per countdown second."""
+        if (label, lit) not in self.labels:
+            color = (235, 235, 240) if lit else (170, 170, 180)
+            self.labels[(label, lit)] = self.font.render(label, False, color)
+
+        return self.labels[(label, lit)]
