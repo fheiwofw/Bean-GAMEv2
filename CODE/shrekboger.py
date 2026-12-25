@@ -8,7 +8,8 @@ import polish
 import story
 import weapons
 
-from Enemy import Enemy, Bullet, Puff, frame_name, ART_FOLDER as ENEMY_FOLDER
+from Enemy import (Enemy, Bullet, Puff, Splat, SPLAT_SLOW, MAX_SPLATS,
+                   frame_name, ART_FOLDER as ENEMY_FOLDER)
 from abilities import ability_for_keypress
 from boss import Boss, ART_PREFIX as BOSS_PREFIX, ART_SCALE as BOSS_SCALE
 from coderain import CodeRain
@@ -26,6 +27,12 @@ HURT_COOLDOWN = 60
 MAX_BULLETS = 400
 GUN_HOLD = 22
 GUN_LENGTH = 38
+MUZZLE_FRAMES = 3
+MUZZLE_KICK = 5
+
+FOOT_WIDE = 44
+FOOT_TALL = 18
+FOOT_DOWN = 96
 
 SPAWN_GAP = 26
 SPAWN_GAP_FLOOR = 7
@@ -48,6 +55,7 @@ THIEF_FLEE = 3.6
 
 BANNER_FRAMES = 190
 END_BEAT = 54
+DEATH_ENDINGS = ("goobers", "boss")
 KILL_SHAKE_FRAMES = 9
 GOOBER_SHAKE = 5
 BOSS_SHAKE = 11
@@ -158,7 +166,9 @@ class Shrekboger:
         self.corpses = []
         self.bullets = []
         self.puffs = []
+        self.splats = []
         self.texts = []
+        self.muzzle = 0
 
         self.health = self.max_health
         self.hurt_timer = 0
@@ -217,7 +227,15 @@ class Shrekboger:
 
         self.ending = key
         self.confirming = False
+
+        # A death holds long enough for the player to fold over.
+        if key in DEATH_ENDINGS:
+            self.beat = polish.DEATH_FRAMES
+
         story.set_goobers(self.state, self.kills)
+
+    def dying(self):
+        return self.ending in DEATH_ENDINGS
 
     def complete(self):
         return self.kills >= GOAL
@@ -317,7 +335,23 @@ class Shrekboger:
 
     # --------------------------------------------------------------- update
 
+    def foot_box(self):
+        spot = pygame.Rect(0, 0, FOOT_WIDE, FOOT_TALL)
+        spot.center = (self.player.rect.centerx, self.player.rect.y + FOOT_DOWN)
+
+        return spot
+
+    def in_goo(self):
+        feet = self.foot_box()
+
+        return any(goo.rect.colliderect(feet) for goo in self.splats)
+
     def update(self):
+        self.player.speed = self.player.base_speed
+
+        if self.in_goo():
+            self.player.speed *= SPLAT_SLOW
+
         self.player_sprite.update()
         self.abilities.tick()
         self.tick_timers()
@@ -361,6 +395,14 @@ class Shrekboger:
             spark.tick()
 
         self.puffs = [spark for spark in self.puffs if not spark.done()]
+
+        for goo in self.splats:
+            goo.tick()
+
+        self.splats = [goo for goo in self.splats if not goo.done()]
+
+        if self.muzzle > 0:
+            self.muzzle -= 1
 
         for text in self.texts:
             text.update()
@@ -501,8 +543,15 @@ class Shrekboger:
         # grenade or a super kill hands over a foe that is still on its feet.
         foe.begin_death()
         self.corpses.append(foe)
+
+        boss = bool(getattr(foe, "reward_beans", 0))
+        self.splats.append(Splat(foe.rect.centerx, foe.rect.bottom - 6, boss))
+
+        while len(self.splats) > MAX_SPLATS:
+            del self.splats[0]
+
         self.shake = KILL_SHAKE_FRAMES
-        self.shake_power = BOSS_SHAKE if getattr(foe, "reward_beans", 0) else GOOBER_SHAKE
+        self.shake_power = BOSS_SHAKE if boss else GOOBER_SHAKE
 
         bounty = int(getattr(foe, "reward_beans", 0) * self.multiplier())
 
@@ -541,6 +590,7 @@ class Shrekboger:
         self.bullets = []
         self.boss = None
         self.thief = None
+        self.muzzle = 0
 
     def melee(self):
         self.swing.tick()
@@ -693,6 +743,7 @@ class Shrekboger:
         if not fired:
             return False
 
+        self.muzzle = MUZZLE_FRAMES
         self.report_break(weapons.register_shot(self.weapon_state))
 
         return True
@@ -780,15 +831,27 @@ class Shrekboger:
                                int(random.uniform(-1, 1) * self.shake_power * jolt))
 
     def draw_world(self):
+        # Goo lies on the ground, so it goes down before anything stands on it.
+        for goo in self.splats:
+            goo.draw(self.screen)
+
         self.field.draw()
 
         polish.cast(self.screen, self.player.rect, width_share=0.30, height=15,
                     alpha=90, sink=11)
-        self.block.draw_under(self.screen, self.player.rect, self.gear_state)
-        self.player_sprite.draw(self.screen)
-        self.draw_gun()
-        self.swing.draw(self.screen, self.player.rect, self.gear_state)
-        self.block.draw_over(self.screen, self.player.rect, self.gear_state)
+
+        if self.dying():
+            art, spot = polish.death_frame(self.player.image, self.player.rect,
+                                           polish.DEATH_FRAMES - self.beat)
+            self.screen.blit(art, spot)
+        else:
+            self.block.draw_under(self.screen, self.player.rect, self.gear_state)
+
+            if self.draw_player():
+                self.draw_gun()
+
+            self.swing.draw(self.screen, self.player.rect, self.gear_state)
+            self.block.draw_over(self.screen, self.player.rect, self.gear_state)
 
         for body in self.corpses:
             body.draw(self.screen)
@@ -808,6 +871,22 @@ class Shrekboger:
         for text in self.texts:
             text.draw(self.screen)
 
+    def draw_player(self):
+        """False on a blink-off frame, so the gun hides with the player."""
+        if self.hurt_timer <= 0:
+            self.player_sprite.draw(self.screen)
+            return True
+
+        shown = polish.hurt_frame(self.player.image, self.player.rect,
+                                  HURT_COOLDOWN - self.hurt_timer)
+
+        if shown is None:
+            return False
+
+        self.screen.blit(*shown)
+
+        return True
+
     def gun_art(self, degrees):
         return gear.turned_sprite(weapons.ART_FOLDER,
                                   weapons.equipped(self.weapon_state)["art"],
@@ -823,12 +902,23 @@ class Shrekboger:
             return
 
         px, py = self.player.rect.center
-        hold = GUN_HOLD + GUN_LENGTH // 2
+        share = self.muzzle / MUZZLE_FRAMES if self.muzzle > 0 else 0
+        hold = GUN_HOLD + GUN_LENGTH // 2 - MUZZLE_KICK * share
 
         for angle in self.spread(base):
             art = self.gun_art(-math.degrees(angle))
             spot = (int(px + math.cos(angle) * hold), int(py + math.sin(angle) * hold))
             self.screen.blit(art, art.get_rect(center=spot))
+
+            if share:
+                self.draw_flare(angle, px, py, share)
+
+    def draw_flare(self, angle, px, py, share):
+        reach = GUN_HOLD + GUN_LENGTH
+        tip = (int(px + math.cos(angle) * reach), int(py + math.sin(angle) * reach))
+
+        pygame.draw.circle(self.screen, (255, 206, 110), tip, max(1, int(10 * share)))
+        pygame.draw.circle(self.screen, (255, 250, 220), tip, max(1, int(5 * share)))
 
     def draw_thief_mark(self, foe):
         if self.stolen:

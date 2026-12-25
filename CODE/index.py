@@ -249,6 +249,11 @@ class Index:
                     sys.exit()
 
 
+                # Every other screen closes on ESC. This one only had BACK.
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    return
+
+
                 if event.type == pygame.MOUSEBUTTONDOWN:
 
                     pos = event.pos

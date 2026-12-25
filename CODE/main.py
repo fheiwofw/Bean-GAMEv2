@@ -18,7 +18,6 @@ from player import Player
 from menu import Menu
 from settings import *
 from bean import Bean
-from leaderboard import Leaderboard
 from save import (load_data, save_data, reset_save, submit_score,
                    get_player_name, save_player_name, get_best_score,
                   set_best_score, rename_player, get_music_choice,
@@ -27,7 +26,7 @@ from shop import Shop
 from floating_text import FloatingText
 from index import Index
 from fight import run_fight
-from Enemy import Enemy, Bullet, Puff
+from Enemy import Enemy, Bullet, Puff, Splat, SPLAT_SLOW, MAX_SPLATS
 from grenade import Grenades
 from events import EventManager
 from dimension import run_dimension
@@ -75,11 +74,27 @@ RUSH_RATE = SCORE_PER_ENEMY / 120.0
 
 GUN_HOLD = 22
 GUN_LENGTH = 38
+MUZZLE_FRAMES = 3
+MUZZLE_KICK = 5
+
+# The sprite box is 166x120 around a body only 56x67, so goo has to be tested
+# against the feet or you would slow down from half a screen away.
+FOOT_WIDE = 44
+FOOT_TALL = 18
+FOOT_DOWN = 96
 FADE_FRAMES = 20
 FADE_DELAY = 12
 KILL_SHAKE_FRAMES = 9
 GOOBER_SHAKE = 5
 BOSS_SHAKE = 11
+HURT_SHAKE = 7
+
+# Freeze the whole frame for a moment on impact. Nothing sells a hit like the
+# game stopping dead for an instant.
+HIT_STOP_GOOBER = 2
+HIT_STOP_BOSS = 5
+HIT_STOP_HURT = 4
+FRAME_MS = 16
 
 MAX_BULLETS = 400
 
@@ -1039,6 +1054,26 @@ def draw_player_shadow():
     polish.cast(screen, player.rect, width_share=0.30, height=15, alpha=78, sink=11)
 
 
+def draw_player():
+    """The player, flashing and blinking while the hit cooldown runs.
+
+    Returns False on a blink-off frame so the gun goes with them -- a floating
+    pistol over an invisible player looks wrong.
+    """
+    if hurt_timer <= 0:
+        player_sprite.draw(screen)
+        return True
+
+    shown = polish.hurt_frame(player.image, player.rect, HURT_COOLDOWN - hurt_timer)
+
+    if shown is None:
+        return False
+
+    screen.blit(*shown)
+
+    return True
+
+
 def draw_hearts():
     origin = hearts_origin()
 
@@ -1083,12 +1118,39 @@ def draw_gun():
 
 def draw_barrel(angle):
     px, py = player.rect.center
-    hold = GUN_HOLD + GUN_LENGTH // 2
+    share = muzzle / MUZZLE_FRAMES if muzzle > 0 else 0
+    hold = GUN_HOLD + GUN_LENGTH // 2 - MUZZLE_KICK * share
 
     art = gear.turned_sprite(weapons.ART_FOLDER, weapons.equipped(weapon_state)["art"],
                              gear.WORLD_SCALE, -math.degrees(angle))
     spot = (int(px + math.cos(angle) * hold), int(py + math.sin(angle) * hold))
     screen.blit(art, art.get_rect(center=spot))
+
+    if share:
+        draw_flare(angle, px, py, share)
+
+
+def draw_flare(angle, px, py, share):
+    """Two circles at the muzzle. No surface, so it costs nothing at minigun
+    fire rates."""
+    reach = GUN_HOLD + GUN_LENGTH
+    tip = (int(px + math.cos(angle) * reach), int(py + math.sin(angle) * reach))
+
+    pygame.draw.circle(screen, (255, 206, 110), tip, max(1, int(10 * share)))
+    pygame.draw.circle(screen, (255, 250, 220), tip, max(1, int(5 * share)))
+
+
+def foot_box():
+    spot = pygame.Rect(0, 0, FOOT_WIDE, FOOT_TALL)
+    spot.center = (player.rect.centerx, player.rect.y + FOOT_DOWN)
+
+    return spot
+
+
+def in_goo():
+    feet = foot_box()
+
+    return any(goo.rect.colliderect(feet) for goo in splats)
 
 
 def shot_cooldown():
@@ -1204,16 +1266,32 @@ def use_ability(key):
     enemies = []
 
 
-def reward_kill(dead):
-    global kill_shake, kill_power
+def jolt(power, freeze):
+    """Shake the screen and hold the frame. One place for every impact."""
+    global kill_shake, kill_power, hit_stop
 
+    kill_shake = KILL_SHAKE_FRAMES
+    kill_power = power
+    hit_stop = max(hit_stop, freeze)
+
+
+def reward_kill(dead):
     # take_hit() already started this for shot and swung kills, but SUPER KILL
     # hands over a foe that is still on its feet -- without this it skipped
     # straight from walking to gone.
     dead.begin_death()
     corpses.append(dead)
-    kill_shake = KILL_SHAKE_FRAMES
-    kill_power = BOSS_SHAKE if getattr(dead, "reward_beans", 0) else GOOBER_SHAKE
+
+    boss = bool(getattr(dead, "reward_beans", 0))
+    splats.append(Splat(dead.rect.centerx, dead.rect.bottom - 6, boss))
+
+    while len(splats) > MAX_SPLATS:
+        del splats[0]
+
+    if boss:
+        jolt(BOSS_SHAKE, HIT_STOP_BOSS)
+    else:
+        jolt(GOOBER_SHAKE, HIT_STOP_GOOBER)
 
     floating_texts.append(
         FloatingText(dead.rect.centerx, dead.rect.top, "ENEMY DOWN!"))
@@ -1273,6 +1351,8 @@ def auto_target():
 
 
 def fire_bullets():
+    global muzzle
+
     base = auto_target() if auto_firing() else aim_angle()
 
     if base is None:
@@ -1292,6 +1372,7 @@ def fire_bullets():
     if not fired:
         return
 
+    muzzle = MUZZLE_FRAMES
     report_break(weapons.register_shot(weapon_state))
 
 
@@ -1346,9 +1427,15 @@ def spawn_enemy(kind=Enemy):
 
 def draw_first_frame():
     screen.blit(BG, (0, 0))
+
+    for goo in splats:
+        goo.draw(screen)
+
     draw_player_shadow()
-    player_sprite.draw(screen)
-    draw_gun()
+
+    if draw_player():
+        draw_gun()
+
     field.draw()
     bean.draw_score()
     draw_hearts()
@@ -1452,7 +1539,8 @@ def handle_menu_choice(choice):
 
 def clear_combat():
     global player_health, hurt_timer, enemy_progress, enemies, corpses, bullets, puffs
-    global shoot_timer, enemies_spawned, combo, combo_timer, kill_shake
+    global shoot_timer, enemies_spawned, combo, combo_timer, kill_shake, hit_stop
+    global splats, muzzle
 
     player_health = max_health
     hurt_timer = 0
@@ -1464,6 +1552,9 @@ def clear_combat():
     bullets = []
     puffs = []
     kill_shake = 0
+    hit_stop = 0
+    splats = []
+    muzzle = 0
     combo = 0
     combo_timer = 0
     swing.reset()
@@ -1513,6 +1604,35 @@ def enter_dimension():
     fade_in()
 
 
+def play_intro_once():
+    """The story opens the first time you press START, from any menu."""
+    if story_state["intro_seen"]:
+        return
+
+    cutscene.play(screen, "intro")
+    story.mark_seen(story_state, "intro_seen")
+
+
+def menu_until_start(fade=False):
+    """Stay in the menu until START is pressed.
+
+    Picking RESET -- or WORLDS, MUSIC, anything else -- from the in-game menu
+    used to fall straight back into the game, because only "start" led to a
+    proper return. You ended up playing again having clicked nothing.
+    """
+    while True:
+        pygame.event.clear()
+        choice = menu.run(fade=fade)
+        fade = False
+        pygame.event.clear()
+
+        if choice == "start":
+            play_intro_once()
+            return
+
+        handle_menu_choice(choice)
+
+
 def resume_play():
     """Back to the overworld -- unless Shrekboger still wants you."""
     if shrekboger_due():
@@ -1522,26 +1642,51 @@ def resume_play():
     fade_in()
 
 
+def draw_dying(art, spot):
+    """The world with the collapsing player in place of the live sprite."""
+    screen.blit(BG, (0, 0))
+
+    for goo in splats:
+        goo.draw(screen)
+
+    draw_player_shadow()
+    screen.blit(art, spot)
+    field.draw()
+
+    for body in corpses:
+        body.draw(screen)
+
+    for foe in enemies:
+        foe.draw(screen)
+
+    bean.draw_score()
+    draw_hearts()
+    draw_grenades()
+
+
+def play_death():
+    """Fold the player over where they fell, the same way a goober goes down.
+    Everything else holds still, so the last thing you see is what killed you.
+    """
+    art = player.image
+
+    for tick in range(polish.DEATH_FRAMES):
+        pygame.event.clear()
+        draw_dying(*polish.death_frame(art, player.rect, tick))
+        pygame.display.flip()
+        clock.tick(60)
+
+
 def game_over():
     submit_current_run()
+    play_death()
     fade_out()
     clear_combat()
-
-    pygame.event.clear()
-    choice = menu.run(fade=True)
-    pygame.event.clear()
-    handle_menu_choice(choice)
-
+    menu_until_start(fade=True)
     resume_play()
 
 
 menu = Menu(screen, TITLE)
-
-# The story only opens once. RESET SAVE clears the flag, so it plays again on
-# the next launch after a reset.
-if not story_state["intro_seen"]:
-    cutscene.play(screen, "intro")
-    story.mark_seen(story_state, "intro_seen")
 
 # Ask for a name once, on first ever launch.
 if not get_player_name():
@@ -1550,18 +1695,15 @@ if not get_player_name():
     pygame.event.clear()
 
 while True:
-    choice = menu.run()
+    menu_until_start()
 
-    if choice == "start":
-        # Relaunching is not a way out of Shrekboger -- START puts you back on
-        # it for as long as endings are missing.
-        if shrekboger_due():
-            enter_shrekboger()
-            continue
+    # Relaunching is not a way out of Shrekboger -- START puts you back on it
+    # for as long as endings are missing.
+    if shrekboger_due():
+        enter_shrekboger()
+        continue
 
-        break
-
-    handle_menu_choice(choice)
+    break
 
 
 shop = Shop(screen)
@@ -1601,6 +1743,9 @@ bullets = []
 puffs = []
 kill_shake = 0
 kill_power = GOOBER_SHAKE
+hit_stop = 0
+splats = []
+muzzle = 0
 
 draw_first_frame()
 fade_in()
@@ -1656,13 +1801,8 @@ while running:
                 # when the player looks at it.
                 fade_out()
                 submit_current_run()
-                pygame.event.clear()
-                choice = menu.run(fade=True)
-                pygame.event.clear()
-                handle_menu_choice(choice)
-
-                if choice == "start":
-                    resume_play()
+                menu_until_start(fade=True)
+                resume_play()
 
         if (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
                 and not shop_open and auto_shoot_owned(upgrades)
@@ -1725,6 +1865,10 @@ while running:
         events.update(current_world)
 
         player.speed = player.base_speed * events.speed_mult()
+
+        if in_goo():
+            player.speed *= SPLAT_SLOW
+
         player_sprite.update()
         events.apply_pull(player.rect, 2)
 
@@ -1815,6 +1959,14 @@ while running:
 
         puffs = [spark for spark in puffs if not spark.done()]
 
+        for goo in splats:
+            goo.tick()
+
+        splats = [goo for goo in splats if not goo.done()]
+
+        if muzzle > 0:
+            muzzle -= 1
+
         swing.tick()
         block.tick(pygame.mouse.get_pressed()[2], player.facing_angle())
 
@@ -1850,6 +2002,7 @@ while running:
                 else:
                     player_health -= 1
                     hurt_timer = HURT_COOLDOWN
+                    jolt(HURT_SHAKE, HIT_STOP_HURT)
                     floating_texts.append(
                         FloatingText(player.rect.centerx, player.rect.top, "-1 HEART!"))
 
@@ -1936,6 +2089,10 @@ while running:
     screen.blit(BG, (shake_x, shake_y))
     events.draw_backdrop()
 
+    # Goo lies on the ground, so it goes down before anything stands on it.
+    for goo in splats:
+        goo.draw(screen)
+
     if bean.score in confetti_scores and not confetti_active:
         confetti_scores.remove(bean.score)
         confetti_active = True
@@ -1954,8 +2111,10 @@ while running:
 
     draw_player_shadow()
     block.draw_under(screen, player.rect, gear_state)
-    player_sprite.draw(screen)
-    draw_gun()
+
+    if draw_player():
+        draw_gun()
+
     swing.draw(screen, player.rect, gear_state)
     block.draw_over(screen, player.rect, gear_state)
 
@@ -2051,9 +2210,15 @@ while running:
 
     if kill_shake > 0:
         kill_shake -= 1
-        jolt = kill_shake / KILL_SHAKE_FRAMES
-        screen.scroll(int(random.uniform(-1, 1) * kill_power * jolt),
-                      int(random.uniform(-1, 1) * kill_power * jolt))
+        shake_amount = kill_shake / KILL_SHAKE_FRAMES
+        screen.scroll(int(random.uniform(-1, 1) * kill_power * shake_amount),
+                      int(random.uniform(-1, 1) * kill_power * shake_amount))
 
     pygame.display.flip()
+
+    if hit_stop > 0:
+        # Hold the impact frame on screen before the world moves again.
+        pygame.time.delay(hit_stop * FRAME_MS)
+        hit_stop = 0
+
     clock.tick(60)

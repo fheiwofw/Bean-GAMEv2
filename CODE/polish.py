@@ -78,6 +78,75 @@ def hung_rect(art, turned, degrees, pivot, pivot_local):
     return turned.get_rect(center=(int(pivot[0] + rx), int(pivot[1] + ry)))
 
 
+# (shrink, white). Shearing the sprite sideways made it look stretched, so the
+# fall is a uniform shrink instead -- it can never end up wider than it began.
+DEATH_PLAN = ((1.00, 0.00), (0.94, 0.15), (0.84, 0.32), (0.70, 0.50),
+              (0.55, 0.66), (0.40, 0.80), (0.28, 0.92))
+DEATH_HOLD = 7
+DEATH_REST = 18
+DEATH_FRAMES = len(DEATH_PLAN) * DEATH_HOLD + DEATH_REST
+
+
+def fade_down(art, shrink, white):
+    """Shrink a sprite evenly and push its colours toward white.
+
+    Anchored by its feet by the caller, so shrinking reads as sinking into the
+    ground. Alpha is untouched -- BLEND_RGB_ADD adds nothing to it.
+    """
+    small = pygame.transform.smoothscale(
+        art, (max(1, int(art.get_width() * shrink)),
+              max(1, int(art.get_height() * shrink))))
+
+    if white > 0:
+        glare = int(255 * white)
+        small.fill((glare, glare, glare, 0), special_flags=pygame.BLEND_RGB_ADD)
+
+    return small
+
+
+HURT_FLASH = 9
+HURT_BLINK = 5
+HURT_SHRINK = 0.10
+
+
+def hurt_frame(art, rect, elapsed):
+    """How the player looks `elapsed` frames after taking a hit.
+
+    Returns (surface, blit rect), or None on the frames the blink hides them.
+    A white flash with a small dip first, then blinking for the rest of the
+    invulnerability -- the same read FightPlayer already gives in boss fights.
+    The dip shrinks evenly rather than widening, to match the death.
+    """
+    if elapsed < HURT_FLASH:
+        share = 1 - elapsed / HURT_FLASH
+        body = art.get_bounding_rect()
+        frame = fade_down(art.subsurface(body).copy(),
+                          1 - HURT_SHRINK * share, share * 0.85)
+
+        return frame, frame.get_rect(midbottom=(rect.x + body.centerx,
+                                                rect.y + body.bottom))
+
+    if (elapsed // HURT_BLINK) % 2:
+        return None
+
+    return art, art.get_rect(topleft=rect.topleft)
+
+
+def death_frame(art, rect, tick):
+    """The collapse frame for `tick`, and where to blit it.
+
+    The art is cropped to the visible character first. The player sprite is
+    166x120 with a 56x67 body inside it, so shearing the whole canvas mostly
+    shears empty space and the fall barely shows.
+    """
+    step = min(len(DEATH_PLAN) - 1, max(0, tick) // DEATH_HOLD)
+    body = art.get_bounding_rect()
+    frame = fade_down(art.subsurface(body).copy(), *DEATH_PLAN[step])
+    spot = frame.get_rect(midbottom=(rect.x + body.centerx, rect.y + body.bottom))
+
+    return frame, spot
+
+
 def lift(rect, amount, rise=5, grow=8):
     grown = rect.inflate(int(grow * amount), int(grow * amount))
 

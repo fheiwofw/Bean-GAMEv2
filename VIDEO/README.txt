@@ -3,7 +3,7 @@ CUTSCENE VIDEOS
 
 Drop .mp4 files in this folder. The game looks for these exact names:
 
-    abduction.mp4            intro    - plays once, on first launch
+    park_abduction.mp4       intro    - plays once, the first time you press START
     landing.mp4              arrival  - plays once, the first time you reach Shrekboger
     ending_victory.mp4       ending 1 - you killed all 1000 goobers
     ending_give_up.mp4       ending 2 - you pressed GIVE UP
@@ -13,6 +13,8 @@ Drop .mp4 files in this folder. The game looks for these exact names:
 
 Only the first two exist so far. A missing file is not a crash -- the game
 prints a line to the console and goes straight to the coded ending screen.
+
+abduction.mp4 is still in this folder but nothing points at it any more.
 
 TO USE DIFFERENT FILENAMES
 --------------------------

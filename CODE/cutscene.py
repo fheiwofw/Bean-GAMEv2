@@ -9,7 +9,7 @@ VIDEO_ROOT = os.path.join(_HERE, '..', 'VIDEO')
 
 # Drop a new file in VIDEO/ and change the filename here. Nothing else.
 CUTSCENES = {
-    "intro": "abduction.mp4",
+    "intro": "park_abduction.mp4",
     "arrival": "landing.mp4",
     "ending_victory": "ending_victory.mp4",
     "ending_give_up": "ending_give_up.mp4",

@@ -4,13 +4,25 @@ import polish
 from settings import *
 
 
+GOLD_RAMP = ((54, 32, 4), (140, 100, 20), (228, 180, 54), (255, 236, 160))
+
+
+def ramp_color(ramp, level):
+    spot = level / 255 * (len(ramp) - 1)
+    low = min(int(spot), len(ramp) - 2)
+    share = spot - low
+    dark, light = ramp[low], ramp[low + 1]
+
+    return tuple(int(dark[i] + (light[i] - dark[i]) * share) for i in range(3))
+
+
 class Bean:
     def __init__(self, x, y, screen):
         self.score = 0
         self.screen = screen
 
         self.img = self.load_bean('../IMG/coffee/coffee bean.png')
-        self.gold_bean = self.load_bean('../IMG/coffee/gold.png')
+        self.gold_bean = self.recolor(self.img, GOLD_RAMP)
         self.rainbow_bean = self.load_bean('../IMG/coffee/rainbow.png')
         self.legendary_bean = self.load_bean('../IMG/coffee/legendary.png')
         self.crate_bean = self.load_bean('../IMG/Crates/bean_crate.png', (64, 64))
@@ -42,6 +54,38 @@ class Bean:
     def load_bean(self, path, size=(50, 50)):
         image = pygame.image.load(path).convert_alpha()
         return pygame.transform.smoothscale(image, size)
+
+    def recolor(self, source, ramp):
+        """The same bean in another colour, pixel for pixel.
+
+        gold.png was drawn at a different size and shape, so it landed at
+        38x45 against the normal bean's 42x48 and read as a pale brown rather
+        than gold. Mapping the normal bean's own shading through a ramp keeps
+        the silhouette and the outline weight identical.
+        """
+        tinted = source.copy()
+        shades = {}
+        darkest, lightest = 255, 0
+
+        for x in range(tinted.get_width()):
+            for y in range(tinted.get_height()):
+                red, green, blue, alpha = tinted.get_at((x, y))
+
+                if alpha == 0:
+                    continue
+
+                level = (red * 299 + green * 587 + blue * 114) // 1000
+                shades[(x, y)] = (level, alpha)
+                darkest = min(darkest, level)
+                lightest = max(lightest, level)
+
+        span = max(1, lightest - darkest)
+
+        for (x, y), (level, alpha) in shades.items():
+            spread = (level - darkest) * 255 // span
+            tinted.set_at((x, y), (*ramp_color(ramp, spread), alpha))
+
+        return tinted
 
     def build_heart_crate(self):
         crate = self.crate_bean.copy()

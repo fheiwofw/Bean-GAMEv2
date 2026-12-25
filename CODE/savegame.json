@@ -1,5 +1,5 @@
 {
-    "score": 4.0,
+    "score": 0,
     "speed_level": 0,
     "auto_collect_owned": false,
     "trap_reduction": 0,
@@ -11,18 +11,13 @@
     "moon_unlocked": false,
     "end_unlocked": false,
     "collected_beans": {
-        "normal": true,
-        "gold": true,
+        "normal": false,
+        "gold": false,
         "rainbow": false,
         "legendary": false
     },
     "music_choice": "music.mp3",
-    "leaderboard": [
-        {
-            "name": "SHREKAUSARUS",
-            "score": 4
-        }
-    ],
-    "player_name": "SHREKAUSARUS",
-    "best_score": 4
+    "leaderboard": [],
+    "player_name": "",
+    "best_score": 0
 }
